@@ -2,7 +2,7 @@
 
 Every booking, from first call to signed deal, run from one sales Room.
 
-- **A brief before every call.** About 30 minutes before a customer call, the host gets one card in the lead's thread: who the guest is, their company, earlier meetings and emails, what they wrote when booking, and three questions worth asking. If the guest emailed about moving the call, or the host already cancelled it in their calendar, the card says so (or does not go out).
+- **A brief before every call.** About 30 minutes before a customer call, the host gets one card in the lead's thread: who the guest is, their company, earlier meetings and emails, what they wrote when booking, and three questions worth asking. If the guest emailed about moving the call, the card says so. It is also built to skip a call the host cancelled, or the guest declined, in the host's own calendar.
 - **Drafts, never sends.** The agent drafts the prep note before the call and the proposal after it, as email drafts from the host's own mailbox. The host reads each one and sends it.
 - **Say it once.** When the sales lead wants a lead handled differently, they say so in the thread. The agent writes it down as a rule with their name and the date, and the next lead follows it.
 
@@ -51,7 +51,7 @@ Worth asking
 
 | Part | Status |
 | --- | --- |
-| `pre-call-reminder.ts` | Rewritten from the reminder we run on our own sales calls every day. Passes a strict TypeScript check. Dry-run (`DRY_RUN = true`, nothing written) against a fresh Self-driving CRM with made-up meetings written through its `/api/intake`, reading one real Google Calendar: 15 of 15 checks passed (one card for the right guest, earlier meetings and emails, the reschedule warning, calendar "not found", three questions, internal guests, cancelled bookings, skipped event types, other hosts, a repeat run and the time window). The calendar "cancelled", "declined" and "moved" branches have not run against a real event yet. Not yet run live at a client. |
+| `pre-call-reminder.ts` | Rewritten from the reminder we run on our own sales calls every day. Passes a strict TypeScript check. Dry-run (`DRY_RUN = true`, nothing written) against a fresh Self-driving CRM with made-up meetings written through its `/api/intake`: 24 of 24 checks passed. The calendar branches (still on, cancelled, declined, moved, a guest's unrelated event, a Calendly booking next to a deleted look-alike) were checked against made-up calendar events fed in place of Google Calendar; the read against one real Google Calendar reached only the "not found" branch. **Posting and the saved duplicate guard have not run:** a dry run never posts the card or saves state, so the record-thread post, the card receipt and dedupe across runs are untested. Not yet run live at a client. |
 | `prompts/pre-call-brief.md` | Ran inside that dry run on a real model call. |
 | `prompts/prep-note.md`, `prompts/proposal.md` | Not run. We do not send prep notes before calls, and we draft proposals when someone asks rather than automatically. They are how we would set those steps up; rehearse each on one real lead first. |
 | Won handoff | A Room rule, not code. Not run. |

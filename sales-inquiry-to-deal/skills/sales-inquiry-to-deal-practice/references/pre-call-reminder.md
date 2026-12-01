@@ -13,12 +13,14 @@ It also reads the host's own calendar when that host has a Google Calendar conne
 1. List meeting activities starting 5 to 35 minutes from now. Skip ones marked `[Cancelled]`, `[Rescheduled]` or `[No-show]`, ones without a guest or a known host, and internal guests.
 2. Skip a meeting already reminded at this start time. A meeting moved to a new time is reminded again.
 3. Calendar check:
-   - cancelled in the host's calendar, or the guest declined: no reminder; it is checked again next run, so a re-accepted invite still gets one.
-   - not at this time, but the host's calendar has the same guest at another time in the next 30 days (the host moved it before the scheduler caught up): no reminder for the old time.
+   - the event tied to this booking (its booking id in the description) is cancelled, or the guest declined: no reminder; it is checked again next run, so a re-accepted invite still gets one.
+   - the event tied to this booking is at another time in the next 30 days (the host moved it before the scheduler caught up): no reminder for the old time.
+   - an event that only shares the guest (a follow-up call next week) is never a reason to skip: the card posts with a note.
    - no calendar connection, read error, or not found: the reminder still posts, with a Calendar line saying so.
-4. Earlier emails: if one in the last three days mentions moving or cancelling, the card adds a "Reschedule?" line asking the host to confirm the call is on.
+   Calendly booking ids are URLs; the code matches on their last path segment.
+4. Earlier emails: if one from the guest in the last three days mentions moving or cancelling, the card adds a "Reschedule?" line asking the host to confirm the call is on.
 5. One tool-free model call writes three questions and an optional "keep in mind" line from the supplied material only. If it returns no valid JSON, the card posts without them.
-6. Post a one-line mention to the host in the guest's record thread, then the card under it. Save the reminder in state right after each post.
+6. Save the reminder in state, then post a one-line mention to the host in the guest's record thread and the card under it. Saving first means a failed post is reported once in the run log rather than mentioning the host again on the next runs.
 
 ## Placeholders
 

@@ -184,7 +184,7 @@ const WINDOW_MIN = 35;
 const WINDOW_FLOOR_MIN = 5;
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
-const RESCHEDULE_WORDS = /\b(reschedul\w*|postpon\w*|push (it|this|the call) back|move (it|the call|our call)|cancel\w*|can't make it|cannot make it)\b/i;
+const RESCHEDULE_WORDS = /\b(reschedul\w*|postpon\w*|push (it|this|the call) back|move (it|the call|our call)|cancel(l?ed|l?ing)?( the| our)?( call| meeting)?|can't make it|cannot make it)\b(?! policy)/i;
 
 type Meeting = { id: string; subject: string; startsAt: string; personId: string; companyId: string | null; hostId: string; bookingRef: string; answers: string };
 type CalendarCheck = { state: 'ok' | 'cancelled' | 'declined' | 'moved' | 'no_access' | 'not_found' | 'error'; note?: string };
@@ -200,9 +200,10 @@ async function upcoming(now: number): Promise<Meeting[]> {
   const hi = now + WINDOW_MIN * MIN;
   // The CRM compares date filters as text, and a stored time reads "2026-12-01 09:30:00+00" (space, not "T"), so a
   // full ISO bound misses meetings on the same day. Filter by whole days here and by the exact window in code.
+  // The text is in the database's own time zone, so the lower bound starts a day early.
   const rows = await listAll('/api/activities', [
     { field_id: 'kind', operator: 'eq', value: 'meeting' },
-    { field_id: 'occurred_at', operator: 'gte', value: new Date(lo).toISOString().slice(0, 10) },
+    { field_id: 'occurred_at', operator: 'gte', value: new Date(lo - DAY).toISOString().slice(0, 10) },
     { field_id: 'occurred_at', operator: 'lt', value: new Date(hi + DAY).toISOString().slice(0, 10) },
   ]);
   const out: Meeting[] = [];
@@ -221,28 +222,42 @@ async function upcoming(now: number): Promise<Meeting[]> {
   return out;
 }
 
-/** The host's own calendar: is the meeting still on at this time? Never blocks the reminder on a read failure. */
+/** The scheduler's booking id from source_ref "booking:<id>:<email>". Calendly ids are URLs, so take what is between
+ *  the first "booking:" and the last ":", then its last path segment (the uid the scheduler writes into the event). */
+function bookingUid(ref: string): string {
+  if (!ref.startsWith('booking:') || ref.lastIndexOf(':') <= 8) return '';
+  const id = ref.slice(8, ref.lastIndexOf(':'));
+  return id.split('/').filter(Boolean).pop() ?? '';
+}
+
+/** The host's own calendar: is the meeting still on at this time? Never blocks the reminder on a read failure.
+ *  Only an event tied to this booking (its uid in the description) can make it "cancelled" or "moved"; an event that
+ *  merely shares the guest is a note on the card, never a reason to skip it. */
 async function hostCalendar(m: Meeting, guestEmail: string): Promise<CalendarCheck> {
   const conn = HOSTS[m.hostId]?.calendarConnection;
   if (!conn) return { state: 'no_access' };
-  const bookingId = m.bookingRef.split(':')[1] ?? '';
+  const uid = bookingUid(m.bookingRef);
+  const tied = (e: any) => uid.length >= 6 && String(e.description ?? '').includes(uid);
   try {
     const t0 = Date.parse(m.startsAt);
     const r = await tool(conn, CALENDAR_LIST_TOOL, { calendarId: 'primary', showDeleted: true, singleEvents: true, timeMin: new Date(t0 - MIN).toISOString(), timeMax: new Date(t0 + MIN).toISOString(), maxResults: 50 });
     const items: any[] = r?.data?.items ?? r?.data?.response_data?.items ?? [];
     const hasGuest = (e: any) => (e.attendees ?? []).some((a: any) => lc(a.email) === guestEmail);
     const startsAt = (e: any) => Date.parse(e.start?.dateTime ?? e.start?.date ?? '') === t0;
-    const ev = items.find((e) => bookingId && String(e.description ?? '').includes(bookingId)) ?? items.find((e) => startsAt(e) && hasGuest(e));
+    // Google may return only the id and status for a deleted event, so a tied cancelled event counts without a start.
+    if (items.some((e) => tied(e) && e.status === 'cancelled')) return { state: 'cancelled' };
+    const ev = items.find((e) => tied(e) && startsAt(e)) ?? items.find((e) => startsAt(e) && hasGuest(e) && e.status !== 'cancelled');
     if (!ev) {
-      // The host may have moved the event in their calendar before the scheduler's reschedule reached the CRM.
+      // The host may have moved the event before the scheduler's reschedule reached the CRM. Look 30 days ahead.
       const r2 = await tool(conn, CALENDAR_LIST_TOOL, { calendarId: 'primary', showDeleted: true, singleEvents: true, q: guestEmail, timeMin: new Date(Date.now() - 60 * MIN).toISOString(), timeMax: new Date(Date.now() + 30 * DAY).toISOString(), maxResults: 50 });
-      const other: any[] = (r2?.data?.items ?? r2?.data?.response_data?.items ?? []).filter((e: any) => hasGuest(e) || (bookingId && String(e.description ?? '').includes(bookingId)));
-      const live = other.find((e) => e.status !== 'cancelled' && !startsAt(e));
-      if (live) return { state: 'moved', note: String(live.start?.dateTime ?? live.start?.date ?? '') };
-      if (other.some((e) => e.status === 'cancelled')) return { state: 'cancelled' };
-      return { state: 'not_found' };
+      const later: any[] = r2?.data?.items ?? r2?.data?.response_data?.items ?? [];
+      const mine = later.filter(tied);
+      if (mine.some((e) => e.status === 'cancelled')) return { state: 'cancelled' };
+      const moved = mine.find((e) => e.status !== 'cancelled' && !startsAt(e));
+      if (moved) return { state: 'moved', note: String(moved.start?.dateTime ?? moved.start?.date ?? '') };
+      const other = later.find((e) => hasGuest(e) && e.status !== 'cancelled' && !startsAt(e));
+      return { state: 'not_found', ...(other ? { note: `guest has another event on ${String(other.start?.dateTime ?? other.start?.date ?? '').slice(0, 10)}` } : {}) };
     }
-    if (ev.status === 'cancelled') return { state: 'cancelled' };
     const g = (ev.attendees ?? []).find((a: any) => lc(a.email) === guestEmail);
     if (g?.responseStatus === 'declined') return { state: 'declined' };
     return { state: 'ok' };
@@ -259,7 +274,8 @@ async function history(m: Meeting, now: number) {
     .sort((a, b) => b.at.localeCompare(a.at));
   const meetings = acts.filter((a) => a.kind === 'meeting' && Date.parse(a.at) < now && !/^\[(Cancelled|Rescheduled)\]/.test(a.summary));
   const emails = acts.filter((a) => a.kind === 'email');
-  const flag = emails.find((a) => Date.parse(a.at) > now - 3 * DAY && RESCHEDULE_WORDS.test(`${a.subject} ${a.summary}`)) ?? null;
+  // Only what the guest wrote: our own "feel free to reschedule" must not raise the flag.
+  const flag = emails.find((a) => a.direction === 'in' && Date.parse(a.at) > now - 3 * DAY && RESCHEDULE_WORDS.test(`${a.subject} ${a.summary}`)) ?? null;
   return { meetings, emails, forms: acts.filter((a) => a.kind === 'form'), flag };
 }
 
@@ -276,7 +292,7 @@ function buildCard(m: Meeting, person: any, company: any, h: Awaited<ReturnType<
   facts.push({ label: 'Earlier emails', value: h.emails.length ? `${h.emails.length}, newest ${day(h.emails[0].at)} ${h.emails[0].direction === 'in' ? 'from them' : 'from us'}: ${clip(h.emails[0].summary || h.emails[0].subject, 100)}` : 'none in the CRM' });
   if (h.flag) facts.push({ label: 'Reschedule?', tone: 'warning', value: `An email on ${day(h.flag.at)} mentions moving or cancelling. Confirm the call is still on.` });
   if (cal.state === 'no_access') facts.push({ label: 'Calendar', tone: 'warning', value: 'not checked: no calendar connection for this host' });
-  if (cal.state === 'not_found') facts.push({ label: 'Calendar', tone: 'warning', value: "not found on the host's calendar at this time" });
+  if (cal.state === 'not_found') facts.push({ label: 'Calendar', tone: 'warning', value: `not found on the host's calendar at this time${cal.note ? ` (${cal.note})` : ''}` });
   if (cal.state === 'error') facts.push({ label: 'Calendar', tone: 'warning', value: 'calendar unavailable this run' });
   const blocks: any[] = [
     { type: 'item', media: { type: 'icon', name: 'calendar-clock' }, title: `Pre-call: ${who}`, subtitle: `${when(m.startsAt, host.timeZone)} · ${clip(m.subject, 60)}` },
@@ -285,8 +301,7 @@ function buildCard(m: Meeting, person: any, company: any, h: Awaited<ReturnType<
   if (m.answers.trim()) blocks.push({ type: 'markdown', content: `**They wrote when booking**\n${clip(m.answers, 700)}` });
   if (brief?.questions?.length) blocks.push({ type: 'markdown', content: `**Worth asking**\n${brief.questions.slice(0, 3).map((q: string, i: number) => `${i + 1}. ${clip(q, 200)}`).join('\n')}` });
   if (brief?.watch_out) blocks.push({ type: 'markdown', content: `**Keep in mind** ${clip(brief.watch_out, 240)}` });
-  // The key line keeps a retried run from posting twice; keep its format stable.
-  const fallback = [`Pre-call reminder: ${who} at ${when(m.startsAt, host.timeZone)}`, ...facts.map((f) => `${f.label}: ${String(f.value).replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')}`), `key: precall ${m.id} ${m.startsAt}`].join('\n');
+  const fallback = [`Pre-call reminder: ${who} at ${when(m.startsAt, host.timeZone)}`, ...facts.map((f) => `${f.label}: ${String(f.value).replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')}`)].join('\n');
   return { blocks, fallback, ping: `${who} at ${when(m.startsAt, host.timeZone)}. The brief is in the card below.` };
 }
 
@@ -329,9 +344,12 @@ for (const m of await upcoming(now)) {
         }, 600)
       : null;
     if (BRIEF_PROMPT && !Array.isArray(brief?.questions)) console.error(m.id, 'brief: no valid JSON, card posts without questions');
-    await post(m, buildCard(m, person, company, h, cal, brief));
+    const card = buildCard(m, person, company, h, cal, brief);
+    // Mark it reminded before posting: a POST is never retried, so a failed or half-done post is reported once in the
+    // run log instead of mentioning the host again on the next two runs.
     reminded[m.id] = m.startsAt;
-    await saveState({ reminded }); // after each post, so a later failure never reposts this one
+    await saveState({ reminded });
+    await post(m, card);
     count('reminded');
   } catch (e) {
     count('failed');
