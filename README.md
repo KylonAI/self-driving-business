@@ -12,6 +12,7 @@ Newest first.
 
 | Use case | What it does | Folder | Page |
 | --- | --- | --- | --- |
+| Sales inquiry to deal | A booking opens a lead; the host gets a brief before every call; the agent drafts the prep note, recap and proposal for a person to send. Builds on the Self-driving CRM. | [sales-inquiry-to-deal](sales-inquiry-to-deal/) | [kylon.io](https://kylon.io/use-cases/sales-inquiry-to-deal?utm_source=github&utm_medium=referral&utm_campaign=sales-inquiry-to-deal) |
 | Self-driving CRM | A CRM that keeps itself current from email, meetings, bookings and forms, moves deals from what customers say, and learns the team's rules. Its own repo. | [KylonAI/self-driving-crm](https://github.com/KylonAI/self-driving-crm) | [kylon.io](https://kylon.io/use-cases/self-driving-crm?utm_source=github&utm_medium=referral&utm_campaign=self-driving-crm) |
 
 ## How to use a folder
