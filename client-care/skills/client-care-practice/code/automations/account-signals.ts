@@ -322,12 +322,13 @@ for (const s of signals) {
       const c = await workspace('POST', `/rooms/${CRM_ROOM}/messages/ui`, { fallback_text: fallback, blocks, parent_id: root });
       if (!(c?.message?.id ?? c?.id)) throw new Error('card receipt missing');
     }
+    // The card is out: mark it now, so a failed log write below never repeats the card next weekday.
+    lastPush[key] = new Date(nowMs).toISOString();
+    perOwner[quota] = (perOwner[quota] ?? 0) + 1;
     // The intake matches an account by name within its company: send the company too, or it opens a second account.
     const co = companies.get(relId(s.account.data?.company_id) ?? '');
     const companyRef = co ? (co.data?.domain ? { domain: String(co.data.domain) } : { name: String(co.data?.name ?? '') }) : null;
     await crm('POST', '/api/intake', { source: SOURCE, source_ref: `signal:${s.kind}:${s.account.record_id}:${today}`, ...(companyRef ? { company: companyRef } : {}), account: { name }, activity: { kind: 'note', subject: s.kind === 'team_growing' ? 'Expansion signal: team growing' : 'Advocacy signal: deep usage', occurred_at: new Date(nowMs).toISOString(), summary: s.numbers.map((n) => `${n.label}: ${n.value}`).join('\n') } });
-    lastPush[key] = new Date(nowMs).toISOString();
-    perOwner[quota] = (perOwner[quota] ?? 0) + 1;
     count(s.kind);
   } catch (e) {
     count('failed');

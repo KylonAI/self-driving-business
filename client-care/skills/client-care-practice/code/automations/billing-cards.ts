@@ -290,7 +290,18 @@ async function accountOfPerson(email: string): Promise<{ id: string; name: strin
   return a ? { id: a.record_id, name: String(a.data?.name ?? '') } : null;
 }
 const existing = await accountOfPerson(cust.email);
-const card = readEvent(ev);
+// Per account: when billing last changed it, and why billing marked it at risk (so only a recovered payment clears a
+// payment-failed flag, never a scheduled cancellation).
+const lastAt: Record<string, number> = saved.last_at ?? {};
+const risk: Record<string, string> = saved.risk ?? {};
+let card = readEvent(ev);
+const o = ev.data?.object ?? {};
+if (!card && ev.type === 'invoice.paid' && Number(o.amount_paid) > 0 && existing && risk[existing.id] === 'payment_failed') {
+  card = { kind: 'payment_recovered', title: 'Payment recovered', tone: 'success', facts: [{ label: 'Amount paid', value: money(o.amount_paid, o.currency) }], account: { status: 'active' } };
+}
+// Stripe does not promise delivery order: an event older than the last one applied to this account is logged only.
+const stale = Boolean(existing && card && Number(ev.created) < (lastAt[existing.id] ?? 0));
+if (stale) console.log('older than the last billing change on this account: logged, no card, no field change', ev.id);
 const company = workDomain(cust.email);
 const intake = await crm('POST', '/api/intake', {
   source: SOURCE,
@@ -303,7 +314,15 @@ const intake = await crm('POST', '/api/intake', {
 const accountId: string | null = intake?.account?.id ?? (DRY_RUN ? existing?.id ?? null : null);
 if (!DRY_RUN && !accountId) throw new Error('intake returned no account');
 
-if (card && !posted[ev.id]) {
+if (card && !stale && !posted[ev.id]) {
+  // Mark it first: a POST is never retried, so a failed card is reported once in the run log, not posted twice.
+  posted[ev.id] = new Date().toISOString();
+  if (accountId) {
+    lastAt[accountId] = Number(ev.created);
+    if (card.kind === 'payment_failed' || card.kind === 'cancel_scheduled') risk[accountId] = card.kind;
+    else if (card.account.status) delete risk[accountId];
+  }
+  await saveState({ customers: known, posted, last_at: lastAt, risk });
   // Billing is the source of truth for these fields, so they are written directly rather than proposed in Review.
   if (Object.keys(card.account).length && accountId) await crm('PATCH', `/api/accounts/${accountId}`, { data: card.account });
   const acc = accountId ? await crm('GET', `/api/accounts/${accountId}`) : null;
@@ -313,7 +332,7 @@ if (card && !posted[ev.id]) {
     { type: 'item', media: { type: 'icon', name: card.tone === 'danger' ? 'alert-triangle' : 'credit-card' }, title: `${card.title}: ${name}`, status: { label: card.kind.replace(/_/g, ' '), tone: card.tone === 'info' ? 'info' : card.tone } },
     { type: 'key_values', items: [{ label: 'Customer', value: `${cust.name ? cust.name + ' · ' : ''}${cust.email}` }, ...card.facts] },
   ];
-  const fallback = [`${card.title}: ${name}`, ...card.facts.map((f) => `${f.label}: ${f.value.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')}`), `key: stripe ${ev.id}`].join('\n');
+  const fallback = [`${card.title}: ${name}`, ...card.facts.map((f) => `${f.label}: ${f.value.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')}`)].join('\n');
   const root = accountId ? await postInRecordThread('accounts', accountId, `@${am} ${card.title} for ${name}. Details in the card below.`, [am]) : null;
   if (DRY_RUN) console.log('[dry-run] card', JSON.stringify(blocks));
   else {
@@ -321,7 +340,6 @@ if (card && !posted[ev.id]) {
     const c = await workspace('POST', `/rooms/${CRM_ROOM}/messages/ui`, { fallback_text: fallback, blocks, parent_id: root });
     if (!(c?.message?.id ?? c?.id)) throw new Error('card receipt missing');
   }
-  posted[ev.id] = new Date().toISOString();
 }
-await saveState({ customers: known, posted });
-console.log(JSON.stringify({ event: ev.type, card: card?.kind ?? 'none', duplicate: Boolean(intake?.activity?.duplicate) }));
+await saveState({ customers: known, posted, last_at: lastAt, risk });
+console.log(JSON.stringify({ event: ev.type, card: stale ? 'stale' : card?.kind ?? 'none', duplicate: Boolean(intake?.activity?.duplicate) }));
