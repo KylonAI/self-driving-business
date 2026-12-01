@@ -180,7 +180,9 @@ const TIME_ZONE = '__AGENCY_TIME_ZONE__'; // e.g. America/New_York; weeks are Mo
 
 // One entry per client. Ids come from the client's own accounts, shared with the agency's manager account.
 // lead: which number opens the report (the client's rule, e.g. "booked visits, not clicks"). conversions: which
-// conversion actions count as a result on each platform; leave a list empty to count every conversion.
+// conversion actions count as a result. Google: action names; an empty list counts every primary conversion.
+// Meta: action types, required (for example "lead", or "offsite_conversion.fb_pixel_custom.<event>"). Meta reports one
+// lead under several types (lead, offsite_conversion.fb_pixel_lead, onsite_conversion.lead_grouped): list one of them.
 type Client = {
   name: string; companyDomain: string; owner: string; resultLabel: string; lead: 'results' | 'cost_per_result' | 'spend';
   google?: { customerId: string; loginCustomerId?: string; conversions: string[] };
@@ -190,7 +192,7 @@ type Client = {
 const CLIENTS: Client[] = __CLIENTS__;
 const DAY = 86_400_000;
 
-type Row = { campaign: string; spend: number; clicks: number; impressions: number; results: number };
+type Row = { id: string; campaign: string; spend: number; clicks: number; impressions: number; results: number; currency: string };
 type Week = { since: string; until: string };
 
 /** The last three closed Monday-to-Sunday weeks in the agency's time zone, oldest first. */
@@ -231,29 +233,33 @@ async function gaql(customerId: string, loginCustomerId: string | undefined, que
 
 async function googleWeek(c: NonNullable<Client['google']>, w: Week): Promise<Row[]> {
   const byCampaign = new Map<string, Row>();
-  for (const x of await gaql(c.customerId, c.loginCustomerId, `SELECT campaign.name, metrics.cost_micros, metrics.clicks, metrics.impressions, metrics.conversions FROM campaign WHERE segments.date BETWEEN '${w.since}' AND '${w.until}' AND metrics.impressions > 0`)) {
-    const name = String(x.campaign?.name ?? '?');
-    const row = byCampaign.get(name) ?? { campaign: name, spend: 0, clicks: 0, impressions: 0, results: 0 };
+  for (const x of await gaql(c.customerId, c.loginCustomerId, `SELECT campaign.id, campaign.name, customer.currency_code, metrics.cost_micros, metrics.clicks, metrics.impressions, metrics.conversions FROM campaign WHERE segments.date BETWEEN '${w.since}' AND '${w.until}' AND metrics.impressions > 0`)) {
+    const id = String(x.campaign?.id ?? x.campaign?.name ?? '?');
+    const row = byCampaign.get(id) ?? { id, campaign: String(x.campaign?.name ?? '?'), spend: 0, clicks: 0, impressions: 0, results: 0, currency: String(x.customer?.currencyCode ?? 'USD') };
     row.spend += Number(x.metrics?.costMicros ?? 0) / 1e6;
     row.clicks += Number(x.metrics?.clicks ?? 0);
     row.impressions += Number(x.metrics?.impressions ?? 0);
     if (!c.conversions.length) row.results += Number(x.metrics?.conversions ?? 0);
-    byCampaign.set(name, row);
+    byCampaign.set(id, row);
   }
   if (c.conversions.length) {
-    // Only the conversion actions the client counts as a result.
-    for (const x of await gaql(c.customerId, c.loginCustomerId, `SELECT campaign.name, segments.conversion_action_name, metrics.conversions FROM campaign WHERE segments.date BETWEEN '${w.since}' AND '${w.until}'`)) {
+    // Only the conversion actions the client counts as a result. all_conversions, because metrics.conversions only
+    // includes actions marked primary, and a client's real result (booked visits) is often a secondary action.
+    for (const x of await gaql(c.customerId, c.loginCustomerId, `SELECT campaign.id, segments.conversion_action_name, metrics.all_conversions FROM campaign WHERE segments.date BETWEEN '${w.since}' AND '${w.until}'`)) {
       if (!c.conversions.includes(String(x.segments?.conversionActionName ?? ''))) continue;
-      const row = byCampaign.get(String(x.campaign?.name ?? '?'));
-      if (row) row.results += Number(x.metrics?.conversions ?? 0);
+      const row = byCampaign.get(String(x.campaign?.id ?? ''));
+      if (row) row.results += Number(x.metrics?.allConversions ?? 0);
     }
   }
   return [...byCampaign.values()];
 }
 
 async function metaWeek(c: NonNullable<Client['meta']>, w: Week): Promise<Row[]> {
+  if (!c.conversions.length) throw new Error('meta.conversions is empty: list the action type that counts as a result');
   const act = c.adAccount.startsWith('act_') ? c.adAccount : `act_${c.adAccount}`;
-  const params = new URLSearchParams({ level: 'campaign', fields: 'campaign_name,spend,clicks,impressions,actions', time_range: JSON.stringify({ since: w.since, until: w.until }), limit: '500' });
+  // inline_link_clicks is closest to Google's clicks. "conversions" carries custom pixel events one by one, where
+  // "actions" only has their total (offsite_conversion.fb_pixel_custom).
+  const params = new URLSearchParams({ level: 'campaign', fields: 'campaign_id,campaign_name,account_currency,spend,inline_link_clicks,impressions,actions,conversions', time_range: JSON.stringify({ since: w.since, until: w.until }), limit: '500' });
   let url: string | null = `${META_API}/${act}/insights?${params}`;
   const out: Row[] = [];
   while (url) {
@@ -261,8 +267,8 @@ async function metaWeek(c: NonNullable<Client['meta']>, w: Week): Promise<Row[]>
     if (!r.ok) throw new Error(`meta ${r.status}: ${(await r.text()).slice(0, 300)}`);
     const b: any = await r.json();
     for (const x of b.data ?? []) {
-      const results = (x.actions ?? []).filter((a: any) => (c.conversions.length ? c.conversions.includes(String(a.action_type)) : false)).reduce((s: number, a: any) => s + Number(a.value ?? 0), 0);
-      out.push({ campaign: String(x.campaign_name ?? '?'), spend: Number(x.spend ?? 0), clicks: Number(x.clicks ?? 0), impressions: Number(x.impressions ?? 0), results });
+      const results = [...(x.actions ?? []), ...(x.conversions ?? [])].filter((a: any) => c.conversions.includes(String(a.action_type))).reduce((s: number, a: any) => s + Number(a.value ?? 0), 0);
+      out.push({ id: String(x.campaign_id ?? x.campaign_name ?? '?'), campaign: String(x.campaign_name ?? '?'), spend: Number(x.spend ?? 0), clicks: Number(x.inline_link_clicks ?? 0), impressions: Number(x.impressions ?? 0), results, currency: String(x.account_currency ?? 'USD') });
     }
     url = b.paging?.next ?? null;
   }
@@ -270,7 +276,8 @@ async function metaWeek(c: NonNullable<Client['meta']>, w: Week): Promise<Row[]>
 }
 
 const sum = (rows: Row[]) => rows.reduce((t, r) => ({ spend: t.spend + r.spend, clicks: t.clicks + r.clicks, results: t.results + r.results }), { spend: 0, clicks: 0, results: 0 });
-const usd = (n: number) => `$${n.toLocaleString('en-US', { maximumFractionDigits: n < 100 ? 2 : 0 })}`;
+let CUR = 'USD'; // set per client from its accounts; Google and Meta in different currencies are never added up
+const usd = (n: number) => `${CUR === 'USD' ? '$' : CUR + ' '}${n.toLocaleString('en-US', { maximumFractionDigits: n < 100 ? 2 : 0 })}`;
 const per = (spend: number, results: number) => (results > 0 ? usd(spend / results) : 'none');
 const series = (xs: string[]) => xs.join(' → ');
 
@@ -299,6 +306,9 @@ for (const c of CLIENTS) {
     if (!acc) { count('no CRM account'); console.error(c.name, 'no account found for', c.companyDomain); continue; }
     const g = c.google ? await Promise.all(ws.map((w) => googleWeek(c.google!, w))) : null;
     const m = c.meta ? await Promise.all(ws.map((w) => metaWeek(c.meta!, w))) : null;
+    const currencies = new Set([...(g?.flat() ?? []), ...(m?.flat() ?? [])].map((r) => r.currency));
+    if (currencies.size > 1) throw new Error(`Google and Meta report in different currencies (${[...currencies].join(', ')}): not added up`);
+    CUR = [...currencies][0] ?? 'USD';
     const gT = g?.map(sum) ?? null;
     const mT = m?.map(sum) ?? null;
     const all = [0, 1, 2].map((i) => ({ spend: (gT?.[i].spend ?? 0) + (mT?.[i].spend ?? 0), results: (gT?.[i].results ?? 0) + (mT?.[i].results ?? 0) }));
