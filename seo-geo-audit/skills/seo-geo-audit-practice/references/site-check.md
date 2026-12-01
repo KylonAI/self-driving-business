@@ -1,6 +1,6 @@
 # Site check
 
-Part 1 of `weekly-seo-geo-check.ts`. Read only: plain HTTP GETs with redirects not followed, so a redirect is reported as what it is.
+Part 1 of `weekly-seo-geo-check.ts`. Read only: plain HTTP GETs. Pages are fetched exactly as the sitemap lists them, with redirects not followed, so a redirect is reported as what it is. The sitemap and share images are read with redirects followed.
 
 ## What it checks
 
