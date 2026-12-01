@@ -2,7 +2,7 @@
 
 What actually works on each of your social accounts, measured against the account's own normal, and three things to do in the next two weeks.
 
-- **Each account against itself.** The last 30 public posts on X, LinkedIn, Instagram, TikTok or YouTube. A hit is a post at three times the account's own median, so a small account is never compared with a big one.
+- **Each account against itself.** Up to the last 30 public posts on X, LinkedIn, Instagram, TikTok or YouTube (one read per platform: often about 20 on X, 12 on Instagram, 15 on YouTube). A hit is a post at three times the account's own median, so a small account is never compared with a big one.
 - **Which kinds of post make the hits.** Each post is sorted into a type (how-to, opinion, customer story, offer and so on) and the hits are counted per type. Posts that got views but almost no replies or shares are called out.
 - **Actions you can check.** Three actions, each tied to the account's own posts and carrying a number to beat. Every two weeks the check runs again and says what moved.
 
@@ -13,7 +13,7 @@ It reads public posts only. It never posts, replies or follows: post drafts wait
 | Step in the launch prompt | What runs it |
 | --- | --- |
 | 1 Which accounts | the agent, with [`SKILL.md`](skills/social-media-intelligence-practice/SKILL.md) |
-| 2 Last 30 posts against the account's median | [`account-check.ts`](skills/social-media-intelligence-practice/code/automations/account-check.ts) |
+| 2 Up to the last 30 posts against the account's median | [`account-check.ts`](skills/social-media-intelligence-practice/code/automations/account-check.ts) |
 | 3 Three actions for two weeks | the same run's report |
 | 4 Next week's five posts | [`prompts/weekly-posts.md`](skills/social-media-intelligence-practice/prompts/weekly-posts.md) |
 | 5 Connect and schedule approved posts | not included (connect the account in Kylon; a person approves each post) |
@@ -31,14 +31,14 @@ Seen but not picked up
 Next two weeks
 1. X: two customer stories a week like [the 7-minute crown]. Beat a 10% hit rate.
 2. Instagram: open reels with the result, not the offer. Beat a median of 1,180 views.
-3. Both: post before 9am, when most hits went out. Hold 4.5 posts a week.
+3. Both: post before 9am New York time, when most hits went out. Hold 4.5 posts a week.
 ```
 
 ## Set it up for a client
 
 1. Add `skills/social-media-intelligence-practice/` from this folder as a workspace skill in Kylon (or point your own agent at it).
 2. In the client's Room, paste the launch prompt below, or ask: "Check our social accounts with the social-media-intelligence-practice skill." The agent asks for the handles, confirms each one is the client's own account, runs the first check and shows it.
-3. Fill the placeholders in `account-check.ts` (accounts, model), rehearse with `DRY_RUN = true`, then save it as an Automation with cron `0 9 1,15 * *` in the client's time zone.
+3. Fill the placeholders in `account-check.ts` (accounts, time zone, model), rehearse with `DRY_RUN = true`, then save it as an Automation with cron `0 9 1,15 * *` in the client's time zone.
 4. To publish approved posts, the client connects the account in Kylon. Nothing posts without a person's approval.
 
 The launch prompt:
@@ -60,7 +60,7 @@ Rules: never post, reply or message anyone without my approval. Start with step 
 
 | Part | Status |
 | --- | --- |
-| `account-check.ts` | Generalised from the X account check and the competitor social scans we run every day. Strict TypeScript check passes. Dry run (`DRY_RUN = true`: posts nothing, saves no state) on five public accounts, one per platform: X 20 posts, LinkedIn company page 30, TikTok 30, YouTube 15, Instagram 12, all read, report written by the model, 40 to 50 seconds. A second dry run with a made-up check from two weeks earlier reported what moved for that account. The first dry run caught a LinkedIn company read sent the wrong way (fixed and rerun) and a YouTube channel with an empty public feed (reported as no public posts, not zero). X does not always return view counts, so on X the score is likes + comments + shares. Not yet run for a client or saved as a live Automation from this file. |
+| `account-check.ts` | Generalised from the X account check and the competitor social scans we run every day. Strict TypeScript check passes. Dry run (`DRY_RUN = true`: posts nothing, saves no state) on five public accounts, one per platform: X 20 posts, LinkedIn company page 30, TikTok 30, YouTube 15, Instagram 12, all read, report written by the model, 40 to 50 seconds. A second dry run with a made-up check from two weeks earlier reported what moved for that account. The first dry run caught a LinkedIn company read sent the wrong way (fixed and rerun) and a YouTube channel with an empty public feed (reported as no public posts, not zero). X does not always return view counts, so on X the score is likes + comments + shares. Not yet run for a client or saved as a live Automation from this file. After review fixes (posting hours in the client's time zone, post types reported as unavailable when the labelling call fails, an unread account keeping its previous numbers): dry run again on the same five accounts, X 20, LinkedIn 30, TikTok 20, YouTube 15, Instagram 12, about 35 seconds, with posting hours named in the given time zone; the two-week comparison run reported what moved. |
 | Posting and saved state | **Not run.** A dry run never posts or saves, so the Room message and the two-week comparison across real runs are untested from this file. |
 | `prompts/weekly-posts.md`, `prompts/two-week-plan.md` | Not run as written. |
 

@@ -75,11 +75,12 @@ async function saveState(value: Record<string, unknown>) {
   const s = await state.set(value, { businessDate: TODAY });
   if (!s?.saved) console.error('state.set did not confirm; the next run has no baseline');
 }
-/** Post the run's one message in this Automation's Room; a dry run prints it instead. */
-function post(text: string) {
+/** Post the run's one message in this Automation's Room; a dry run prints it instead. Post before saving state, so a
+ *  failed post leaves last run's baseline in place and the same changes are reported next time. */
+async function post(text: string) {
   text = text.replace(/[ \t]+(?:—|–|--)[ \t]+/g, ', ').replace(/[—–]/g, ', '); // house style: no dashes between clauses
   if (DRY_RUN) { console.log('[dry-run] message not posted:\n' + text); return; }
-  sendMessage(text);
+  await sendMessage(text); // a failed post fails the run, so it shows in run history
 }
 // ===== End of shared helpers. =====
 
@@ -89,7 +90,8 @@ function post(text: string) {
 type Platform = 'x' | 'linkedin' | 'instagram' | 'tiktok' | 'youtube';
 type Account = { platform: Platform; handle: string; linkedinCompany?: boolean; youtubeChannelId?: string };
 const ACCOUNTS: Account[] = __ACCOUNTS__; // e.g. [{ platform: 'x', handle: 'harborclinic' }, { platform: 'linkedin', handle: 'harbor-clinic', linkedinCompany: true }]
-const POSTS_PER_ACCOUNT = 30;
+const TIME_ZONE = '__TIME_ZONE__'; // the client's IANA time zone, e.g. America/New_York; posting hours are reported in it
+const POSTS_PER_ACCOUNT = 30; // the most posts used per account; one read per platform often returns fewer (see the README)
 const HIT_MULTIPLE = 3; // a hit is a post at least 3x the account's own median
 const POST_TYPES = ['how-to or tip', 'opinion or take', 'customer or result story', 'product or offer', 'behind the scenes', 'news or event', 'question or poll', 'other'];
 
@@ -172,11 +174,12 @@ function measure(posts: Post[]) {
   const spanDays = dated.length > 1 ? Math.max(1, daysSince(dated[0].published) - daysSince(dated[dated.length - 1].published)) : 0;
   const perWeek = spanDays ? Math.round((dated.length / spanDays) * 7 * 10) / 10 : null;
   const hours = new Map<number, number>();
-  for (const p of dated) { const hr = new Date(p.published).getUTCHours(); hours.set(hr, (hours.get(hr) ?? 0) + 1); }
+  const hourIn = new Intl.DateTimeFormat('en-US', { timeZone: TIME_ZONE, hour: 'numeric', hourCycle: 'h23' });
+  for (const p of dated) { const hr = Number(hourIn.format(new Date(p.published))) % 24; hours.set(hr, (hours.get(hr) ?? 0) + 1); }
   return {
     metric: withViews ? 'views' : 'likes + comments + shares', posts: posts.length, median: med, hits: hits.length,
     hit_rate: posts.length ? Math.round((hits.length / posts.length) * 100) : 0, posts_per_week: perWeek,
-    busiest_hours_utc: [...hours.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([hr]) => hr),
+    busiest_hours_local: [...hours.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([hr]) => hr),
     best: best.map((p) => ({ url: p.url, score: score(p), text: short(p.text, 120) })),
     seen_not_picked_up: unpicked.map((p) => ({ url: p.url, views: p.views, replies_and_shares: p.comments + p.shares, text: short(p.text, 120) })),
     score,
@@ -191,6 +194,11 @@ const results = await pool(ACCOUNTS, 2, async (a) => {
     const m = measure(posts);
     // The model only sorts posts into types; every number above comes from the code.
     const labels = await modelJson(`Sort each social post into one type from this list: ${POST_TYPES.join('; ')}. Answer {"types": {"<id>": "<type>"}}.`, posts.map((p) => ({ id: p.id, text: short(p.text, 300) })), 2000);
+    // If the labelling call failed, say the types are unavailable instead of filing every post under "other".
+    if (!labels?.types) {
+      const { score: _s, ...nums } = m;
+      return { account: a, numbers: nums, types: null, types_unavailable: true };
+    }
     const byType = new Map<string, { n: number; hits: number }>();
     for (const p of posts) {
       const t = POST_TYPES.includes(labels?.types?.[p.id]) ? labels.types[p.id] : 'other';
@@ -206,8 +214,8 @@ const usable = results.filter((r: any) => !r.error);
 if (!usable.length) { console.error('no account could be read: ' + results.map((r: any) => `${r.account.platform}/${r.account.handle}: ${r.error}`).join('; ')); process.exit(1); }
 
 const material = {
-  date: TODAY, hit_rule: `a hit is a post at ${HIT_MULTIPLE}x the account's own median`,
-  accounts: results.map((r: any) => ({ platform: r.account.platform, handle: r.account.handle, error: r.error ?? null, numbers: r.numbers ?? null, types: r.types ?? null,
+  date: TODAY, hit_rule: `a hit is a post at ${HIT_MULTIPLE}x the account's own median`, posting_hours_time_zone: TIME_ZONE,
+  accounts: results.map((r: any) => ({ platform: r.account.platform, handle: r.account.handle, error: r.error ?? null, numbers: r.numbers ?? null, types: r.types ?? null, post_types_unavailable: !!r.types_unavailable,
     two_weeks_ago: prev?.accounts?.[`${r.account.platform}:${r.account.handle}`] ?? null })),
 };
 const SYSTEM = `You write a social account check for a business owner. Use only the numbers and links in the data. Never compare accounts on different platforms as if their numbers meant the same thing, and never promise growth.
@@ -216,10 +224,12 @@ Shape, as chat markdown:
 Per account, two or three lines: posts read, median, hit rate and posts per week; which post types make the hits; the best post as a link.
 **Seen but not picked up** up to three posts with views but few replies or shares, linked, with one line on why that matters.
 **Next two weeks** three numbered actions. Each names the account, ties to one of its own posts or types, and ends with the number to beat at the next check (hit rate, median or posts per week from the data).
-When two_weeks_ago is present for an account, add one line on what moved since then.
+When two_weeks_ago is present for an account, add one line on what moved since then (its checked_at says when it was measured).
+busiest_hours_local are hours of the day in posting_hours_time_zone; name that time zone when you mention a posting time. When post_types_unavailable is true, say the post types could not be sorted this time and do not name a winning type.
 Rules: every link sits inside link text, never a bare URL; start bullets with •; no em or en dashes; no emojis; under 260 words. An account with an error gets one line saying it could not be read and why.`;
 let report = await modelText(SYSTEM, material, 1500);
 if (!report) report = [`**Social account check, ${TODAY}** (summary model unavailable, raw numbers)`, ...results.map((r: any) => r.error ? `• ${r.account.platform} @${r.account.handle}: not read (${r.error})` : `• ${r.account.platform} @${r.account.handle}: ${r.numbers.posts} posts, median ${r.numbers.median} ${r.numbers.metric}, hit rate ${r.numbers.hit_rate}%, ${r.numbers.posts_per_week ?? '?'} posts a week`)].join('\n');
-await saveState({ accounts: Object.fromEntries(usable.map((r: any) => [`${r.account.platform}:${r.account.handle}`, { median: r.numbers.median, hit_rate: r.numbers.hit_rate, posts_per_week: r.numbers.posts_per_week, metric: r.numbers.metric }])) });
-post(report);
+await post(report);
+// An account that could not be read this time keeps its previous entry, so its baseline is not lost.
+await saveState({ accounts: { ...(prev?.accounts ?? {}), ...Object.fromEntries(usable.map((r: any) => [`${r.account.platform}:${r.account.handle}`, { median: r.numbers.median, hit_rate: r.numbers.hit_rate, posts_per_week: r.numbers.posts_per_week, metric: r.numbers.metric, checked_at: TODAY }])) } });
 console.log(JSON.stringify(results.map((r: any) => ({ platform: r.account.platform, ok: !r.error, posts: r.numbers?.posts ?? 0, error: r.error ?? null }))));

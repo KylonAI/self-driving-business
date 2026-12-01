@@ -1,6 +1,6 @@
 ---
 name: social-media-intelligence-practice
-description: Set up a social account check in Kylon for a business's own accounts on X, LinkedIn, Instagram, TikTok or YouTube. Reads the last 30 public posts per account, measures each post against the account's own median (a hit is 3x), sorts posts into types to show which kinds make the hits, finds posts that got views but no replies or shares, and gives three actions for the next two weeks, each with a number that the next check measures again. Drafts next week's posts for a person to approve. Use when someone asks for a social media audit, why their posts do not take off, what to post next, or a regular social performance report.
+description: Set up a social account check in Kylon for a business's own accounts on X, LinkedIn, Instagram, TikTok or YouTube. Reads up to the last 30 public posts per account, measures each post against the account's own median (a hit is 3x), sorts posts into types to show which kinds make the hits, finds posts that got views but no replies or shares, and gives three actions for the next two weeks, each with a number that the next check measures again. Drafts next week's posts for a person to approve. Use when someone asks for a social media audit, why their posts do not take off, what to post next, or a regular social performance report.
 ---
 
 # Social media intelligence

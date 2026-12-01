@@ -9,7 +9,9 @@
 - **Hit:** a post at `HIT_MULTIPLE` (3) times the median or more. Hit rate is hits over posts read.
 - **Seen but not picked up:** only where views exist. Posts at or above the median in views and in the bottom quarter for replies and shares per view. These reached people and did not start anything.
 - **Posts per week:** posts read over the days between the oldest and newest of them.
-- **Busiest hours:** the three hours (UTC) most posts went out. Say UTC in the report or convert it.
+- **Busiest hours:** the three hours most posts went out, in the client's time zone (`TIME_ZONE`). The report names that time zone.
+- **Post types:** if the labelling call fails, the types are reported as unavailable for that run, never as "other".
+- **Saved state:** an account that cannot be read on a run keeps its previous numbers and their date, so the next comparison still has a baseline.
 - **Types:** one tool-free model call sorts each post into one of eight types (how-to or tip, opinion or take, customer or result story, product or offer, behind the scenes, news or event, question or poll, other). Hits are counted per type by the code.
 
 ## Every two weeks
