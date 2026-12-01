@@ -118,7 +118,9 @@ async function metaAds(c: Competitor) {
   const ads: any[] = [];
   let cursor: string | undefined;
   let page = '';
+  let pagesRead = 0;
   for (let p = 0; p < AD_PAGES; p++) {
+    pagesRead++;
     const o = await data('treg.meta-ads.library.advertiser', { ...identity, ...(cursor ? { cursor } : {}) });
     page = o?.page_name ?? page;
     ads.push(...(o?.ads ?? []).filter((a: any) => a.is_active !== false));
@@ -148,7 +150,9 @@ async function metaAds(c: Competitor) {
   }
   for (const x of byKey.values()) { x.isNew = !!x.started && x.daysLive <= 7; x.longRunning = x.daysLive >= 14; }
   const concepts = [...byKey.values()].sort((x, y) => y.daysLive - x.daysLive);
-  return { page, activeAds: ads.length, concepts };
+  // Partial: more pages were left unread, or one full page came back with no next page (the provider may not page further).
+  const partial = !!cursor || (pagesRead === 1 && ads.length >= 20);
+  return { page, activeAds: ads.length, concepts, partial };
 }
 
 /** Posts from the last WINDOW_DAYS on the accounts given for this competitor. */
@@ -195,17 +199,20 @@ if (results.every((r) => !r.ads && !r.posts.length)) { console.error('no competi
 const digest = results.map((r) => {
   const last = prev?.competitors?.[r.c.name] ?? null;
   const lastKeys = new Set<string>(last?.conceptKeys ?? []);
-  // New this week: with a saved week, a concept that was not running last week; on the first run, started in the last 7 days.
-  const isNewNow = (x: Concept) => (last ? !lastKeys.has(x.key) : x.isNew);
+  // New this week: started in the last 7 days or since the last check, and (with a saved week) not seen last week.
+  // Being absent from last week's keys alone is not enough: only the first pages are read, so an old ad can drop in and out.
+  const startedSinceLast = (x: Concept) => !!x.started && (x.daysLive <= 7 || (!!last?.checkedAt && x.started >= String(last.checkedAt)));
+  const isNewNow = (x: Concept) => (last ? !lastKeys.has(x.key) && startedSinceLast(x) : x.isNew);
   const fresh = r.ads ? r.ads.concepts.filter(isNewNow) : [];
   return {
     competitor: r.c.name,
     meta_ads: r.ads ? {
       facebook_page: r.ads.page, active_ads: r.ads.activeAds, concepts: r.ads.concepts.length, last_week_active_ads: last?.activeAds ?? null,
-      compared_with_last_week: !!last,
+      compared_with_last_week: !!last, read_partial: r.ads.partial,
       new_this_week: fresh.length,
-      stopped_since_last_week: last ? (last.conceptKeys ?? []).filter((k: string) => !r.ads!.concepts.some((x) => x.key === k)).length : null,
-      longest_running: r.ads.concepts.slice(0, 5).map(({ key: _k, ...x }) => ({ ...x, new_since_last_week: last ? !lastKeys.has(_k) : null })),
+      // Unknown when this week's read was partial: an ad missing from the first pages may still be running.
+      stopped_since_last_week: last && !r.ads.partial ? (last.conceptKeys ?? []).filter((k: string) => !r.ads!.concepts.some((x) => x.key === k)).length : null,
+      longest_running: r.ads.concepts.slice(0, 5).map(({ key: _k, ...x }) => ({ ...x, new_since_last_week: last ? isNewNow({ key: _k, ...x } as Concept) : null })),
       newest: [...fresh].sort((a, b) => a.daysLive - b.daysLive).slice(0, 3).map(({ key: _k, ...x }) => x),
     } : { error: r.adError },
     posts_last_14_days: r.posts.length,
