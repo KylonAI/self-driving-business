@@ -3,7 +3,7 @@
 What your competitors are running and posting, every Monday, with three things worth testing yourself.
 
 - **Their Meta ads.** Each competitor's active ads from the public Meta Ad Library, grouped so copies of one ad count once, with how long each has run. An ad that has run for weeks is the only public sign it is being kept.
-- **Their posts.** The last 14 days on X, LinkedIn, TikTok and YouTube, with creator posts that carry a sponsor or code marked.
+- **Their posts.** The last 14 days on each competitor's own X, LinkedIn, TikTok and YouTube accounts, with posts that carry a sponsor marker or a discount code flagged. Creator posts about them are not read by this template.
 - **What is new, and what to test.** Compared with last week: new ads, more or fewer running, and three test ideas for your business, each linked to the ad or post it comes from.
 
 It reads public ad libraries and posts. It never runs ads or posts: test ideas are drafts. See the page on [kylon.io](https://kylon.io/use-cases/competitor-radar?utm_source=github&utm_medium=referral&utm_campaign=competitor-radar).
@@ -13,7 +13,8 @@ It reads public ad libraries and posts. It never runs ads or posts: test ideas a
 | Step in the launch prompt | What runs it |
 | --- | --- |
 | 1 Three to five competitors and their accounts | the agent, with [`SKILL.md`](skills/competitor-radar-practice/SKILL.md) |
-| 2 Meta ads and 14 days of posts | [`weekly-competitor-brief.ts`](skills/competitor-radar-practice/code/automations/weekly-competitor-brief.ts) |
+| 2 Meta ads and 14 days of posts | [`weekly-competitor-brief.ts`](skills/competitor-radar-practice/code/automations/weekly-competitor-brief.ts), the competitors' own accounts only |
+| 2 Creator posts that mention them | not included (the template reads only each competitor's own accounts) |
 | 3 One brief | the same run's report |
 | 4 Three angles, and copy for the one picked | the report, then [`prompts/angle-to-ad.md`](skills/competitor-radar-practice/prompts/angle-to-ad.md) |
 | 5 An App with one row per ad and post | not included (the weekly state keeps last week's ads for the comparison only) |
@@ -59,7 +60,7 @@ Rules: never run ads or post anything without my approval. Start with step 1.
 
 | Part | Status |
 | --- | --- |
-| `weekly-competitor-brief.ts` | Generalised from the competitor ad radar and the daily competitor social scans we run for our own market. Strict TypeScript check passes. Dry runs (`DRY_RUN = true`: posts nothing, saves no state) on three well-known public software companies plus one made-up name: Meta ads read for all three real ones (one page of about 20 ads each), 22 posts from X, LinkedIn and TikTok, the brief written by the model, 20 to 40 seconds. A second dry run with a made-up previous week reported the change in active ads. The made-up name returned no ads and no posts without an error, so **check every handle at setup**: a wrong handle reads as quiet, not as a failure. Not yet run for a client or saved as a live Automation from this file. |
+| `weekly-competitor-brief.ts` | Generalised from the competitor ad radar and the daily competitor social scans we run for our own market. Strict TypeScript check passes. Dry runs (`DRY_RUN = true`: posts nothing, saves no state) on three well-known public software companies plus one made-up name: Meta ads read for all three real ones (one page of about 20 ads each), 22 posts from X, LinkedIn and TikTok, the brief written by the model, 20 to 40 seconds. A second dry run with a made-up previous week reported the change in active ads. The made-up name returned no ads and no posts without an error, so **check every handle at setup**: a wrong handle reads as quiet, not as a failure. Not yet run for a client or saved as a live Automation from this file. After review fixes (paid markers no longer match phrases like "code review", copies of one ad merged around its oldest copy, the same X and TikTok field mapping as the social pack, every concept compared with last week, an unread competitor keeping last week's entry): dry run again on the same three companies, 20 ads each, 23 posts, about 20 seconds; with a made-up previous week it reported Notion up from 18 to 20 active ads and 6 new concepts. Nine paid-marker cases pass as a quick check. |
 | Ads beyond the first page | **Not tested.** The provider that answered returned one page (about 20 ads) and no next page, so a competitor with more ads shows only its first 20. |
 | Posting and saved state | **Not run.** A dry run never posts or saves. |
 | `prompts/angle-to-ad.md` | Not run as written. |

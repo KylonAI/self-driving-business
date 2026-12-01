@@ -6,7 +6,8 @@
 - **What comes back:** active ads with the text, start date, format (image, video, carousel, dynamic), call to action and `same_creative_ads` (how many copies of the same creative run).
 - **Concepts:** ads with the same opening text are one concept. Copies add up. Days live is the oldest start date in the concept.
 - **New:** started in the last 7 days. **Long-running:** live 14 days or more.
-- **Week over week:** concept keys and the active count are saved as state; the next run marks concepts not seen last week.
+- **Week over week:** concept keys and the active count are saved as state. The next run counts every concept not seen last week as new (on the first run, new means started in the last 7 days), counts the ones that stopped, and lists the newest. A competitor whose ads cannot be read keeps last week's entry. The brief is posted before the state is saved.
+- **Copies of one ad:** grouped into one concept that runs as long as its oldest copy; that copy's link and start date are kept. An ad with no start date adds a copy but never changes the days live.
 
 ## Limits
 

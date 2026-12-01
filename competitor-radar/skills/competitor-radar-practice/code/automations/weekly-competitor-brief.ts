@@ -75,11 +75,12 @@ async function saveState(value: Record<string, unknown>) {
   const s = await state.set(value, { businessDate: TODAY });
   if (!s?.saved) console.error('state.set did not confirm; the next run has no baseline');
 }
-/** Post the run's one message in this Automation's Room; a dry run prints it instead. */
-function post(text: string) {
+/** Post the run's one message in this Automation's Room; a dry run prints it instead. Post before saving state, so a
+ *  failed post leaves last run's baseline in place and the same changes are reported next time. */
+async function post(text: string) {
   text = text.replace(/[ \t]+(?:—|–|--)[ \t]+/g, ', ').replace(/[—–]/g, ', '); // house style: no dashes between clauses
   if (DRY_RUN) { console.log('[dry-run] message not posted:\n' + text); return; }
-  sendMessage(text);
+  await sendMessage(text); // a failed post fails the run, so it shows in run history
 }
 // ===== End of shared helpers. =====
 
@@ -99,7 +100,11 @@ const ABOUT_US = '__ABOUT_THE_CLIENT__'; // one sentence: what the client sells 
 
 type Concept = { key: string; text: string; url: string; copies: number; daysLive: number; started: string; format: string; cta: string; isNew: boolean; longRunning: boolean };
 type SocialPost = { platform: string; url: string; text: string; published: string; engagement: number; views: number | null; paid: boolean };
-const PAID = /#(ad|ads|sponsored|partner)\b|sponsor(ed)?\b|paid partnership|\bcode [A-Z0-9]{4,}\b/i;
+// Paid or partner markers. The words are matched in any case; a discount code only as an upper-case token after
+// "code", so ordinary phrases such as "code review" or "ship code that scales" do not count.
+const PAID_WORDS = /#(ad|ads|sponsored|partner)\b|\bsponsored by\b|\(sponsored\)|paid partnership/i;
+const PAID_CODE = /\b(?:[Cc]ode|CODE):?\s+(?=[A-Z0-9]*[0-9]|[A-Z]{5,})[A-Z0-9]{4,}\b/;
+const isPaid = (t: unknown) => { const s = String(t ?? ''); return PAID_WORDS.test(s) || PAID_CODE.test(s); };
 const toIso = (v: unknown): string => {
   if (v === null || v === undefined || v === '') return '';
   const n = Number(v);
@@ -120,20 +125,28 @@ async function metaAds(c: Competitor) {
     cursor = o?.next_cursor ?? undefined;
     if (!cursor) break;
   }
+  // Copies of one text are one concept: it runs as long as its oldest copy, and that copy's link and start date are kept.
+  // An ad with no start date adds a copy but never changes the days live.
   const byKey = new Map<string, Concept>();
   for (const a of ads) {
     const text = String(a.body || a.title || a.cards?.[0]?.body || '').replace(/\s+/g, ' ').trim();
     const k = text.toLowerCase().replace(/[^a-z0-9 ]/g, '').slice(0, 70) || `id${a.ad_archive_id}`;
     const started = toIso(a.start_date);
-    const days = Math.floor(daysSince(started));
-    const prevC = byKey.get(k);
+    const days = started ? Math.floor(daysSince(started)) : null;
+    const url = a.ad_url ?? `https://www.facebook.com/ads/library/?id=${a.ad_archive_id}`;
     const copies = Math.max(1, num(a.same_creative_ads) ?? 1);
-    if (prevC) { prevC.copies += copies; prevC.daysLive = Math.max(prevC.daysLive, days); continue; }
+    const prevC = byKey.get(k);
+    if (prevC) {
+      prevC.copies += copies;
+      if (days !== null && (prevC.started === '' || days > prevC.daysLive)) { prevC.daysLive = days; prevC.started = started.slice(0, 10); prevC.url = url; }
+      continue;
+    }
     byKey.set(k, {
-      key: k, text: short(text, 200), url: a.ad_url ?? `https://www.facebook.com/ads/library/?id=${a.ad_archive_id}`, copies, daysLive: Number.isFinite(days) ? days : 0, started: started.slice(0, 10),
-      format: a.videos?.length ? 'video' : (a.cards?.length ?? 0) > 1 ? 'carousel' : String(a.display_format ?? 'image').toLowerCase(), cta: String(a.cta ?? ''), isNew: daysSince(started) <= 7, longRunning: days >= 14,
+      key: k, text: short(text, 200), url, copies, daysLive: days ?? 0, started: started.slice(0, 10),
+      format: a.videos?.length ? 'video' : (a.cards?.length ?? 0) > 1 ? 'carousel' : String(a.display_format ?? 'image').toLowerCase(), cta: String(a.cta ?? ''), isNew: false, longRunning: false,
     });
   }
+  for (const x of byKey.values()) { x.isNew = !!x.started && x.daysLive <= 7; x.longRunning = x.daysLive >= 14; }
   const concepts = [...byKey.values()].sort((x, y) => y.daysLive - x.daysLive);
   return { page, activeAds: ads.length, concepts };
 }
@@ -144,9 +157,11 @@ async function social(c: Competitor): Promise<{ posts: SocialPost[]; errors: str
   const errors: string[] = [];
   const keep = (p: SocialPost) => { if (p.published && daysSince(p.published) <= WINDOW_DAYS) posts.push(p); };
   const jobs: [string, () => Promise<void>][] = [];
+  // Field names follow the social-media-intelligence pack: each provider behind a catalog endpoint may use either name.
   if (c.x) jobs.push(['x', async () => {
-    const o = await data('treg.x.user.posts', { username: c.x!.replace(/^@/, '') });
-    for (const p of o?.posts ?? []) if (!p.is_retweet) keep({ platform: 'x', url: p.url, text: short(p.text, 200), published: toIso(p.created ?? p.created_at), engagement: (num(p.likes) ?? 0) + (num(p.replies) ?? 0) + (num(p.retweets) ?? 0), views: num(p.views), paid: PAID.test(String(p.text)) });
+    const h = c.x!.replace(/^@/, '');
+    const o = await data('treg.x.user.posts', { username: h });
+    for (const p of o?.posts ?? []) if (!p.is_retweet && !String(p.text ?? '').startsWith('RT @')) keep({ platform: 'x', url: p.url ?? `https://x.com/${h}/status/${p.id}`, text: short(p.text, 200), published: toIso(p.created ?? p.created_at), engagement: (num(p.likes ?? p.favorite_count) ?? 0) + (num(p.replies ?? p.reply_count) ?? 0) + (num(p.retweets ?? p.retweet_count) ?? 0) + (num(p.quotes) ?? 0), views: num(p.views ?? p.view_count), paid: isPaid(p.text) });
   }]);
   if (c.linkedinCompany) jobs.push(['linkedin', async () => {
     const o = await data('harvestapi.linkedin.company.posts', { companyUniversalName: c.linkedinCompany, page: 1 }, true);
@@ -155,7 +170,7 @@ async function social(c: Competitor): Promise<{ posts: SocialPost[]; errors: str
   if (c.tiktok) jobs.push(['tiktok', async () => {
     const h = c.tiktok!.replace(/^@/, '');
     const o = await data('anyapi.tiktok.user.videos', { handle: h });
-    for (const p of o?.data?.videos ?? o?.videos ?? []) keep({ platform: 'tiktok', url: `https://www.tiktok.com/@${h}/video/${p.id}`, text: short(p.caption, 200), published: toIso(p.createdUtc), engagement: (num(p.likes) ?? 0) + (num(p.comments) ?? 0) + (num(p.shares) ?? 0), views: num(p.views), paid: !!p.paidPartnership || PAID.test(String(p.caption)) });
+    for (const p of o?.data?.videos ?? o?.videos ?? []) keep({ platform: 'tiktok', url: `https://www.tiktok.com/@${h}/video/${p.id}`, text: short(p.caption, 200), published: toIso(p.createdUtc ?? p.create_time), engagement: (num(p.likes) ?? 0) + (num(p.comments) ?? 0) + (num(p.shares) ?? 0), views: num(p.views), paid: !!p.paidPartnership || isPaid(p.caption) });
   }]);
   if (c.youtubeChannelId) jobs.push(['youtube', async () => {
     const r = await fetch(`https://www.youtube.com/feeds/videos.xml?channel_id=${c.youtubeChannelId}`, { headers: { 'User-Agent': 'Mozilla/5.0' } });
@@ -180,13 +195,18 @@ if (results.every((r) => !r.ads && !r.posts.length)) { console.error('no competi
 const digest = results.map((r) => {
   const last = prev?.competitors?.[r.c.name] ?? null;
   const lastKeys = new Set<string>(last?.conceptKeys ?? []);
+  // New this week: with a saved week, a concept that was not running last week; on the first run, started in the last 7 days.
+  const isNewNow = (x: Concept) => (last ? !lastKeys.has(x.key) : x.isNew);
+  const fresh = r.ads ? r.ads.concepts.filter(isNewNow) : [];
   return {
     competitor: r.c.name,
     meta_ads: r.ads ? {
       facebook_page: r.ads.page, active_ads: r.ads.activeAds, concepts: r.ads.concepts.length, last_week_active_ads: last?.activeAds ?? null,
-      new_this_week: r.ads.concepts.filter((x) => x.isNew).length,
+      compared_with_last_week: !!last,
+      new_this_week: fresh.length,
+      stopped_since_last_week: last ? (last.conceptKeys ?? []).filter((k: string) => !r.ads!.concepts.some((x) => x.key === k)).length : null,
       longest_running: r.ads.concepts.slice(0, 5).map(({ key: _k, ...x }) => ({ ...x, new_since_last_week: last ? !lastKeys.has(_k) : null })),
-      newest: r.ads.concepts.filter((x) => x.isNew).slice(0, 3).map(({ key: _k, ...x }) => x),
+      newest: [...fresh].sort((a, b) => a.daysLive - b.daysLive).slice(0, 3).map(({ key: _k, ...x }) => x),
     } : { error: r.adError },
     posts_last_14_days: r.posts.length,
     top_posts: r.posts.slice(0, 4),
@@ -208,6 +228,7 @@ let brief = await modelText(SYSTEM, { date: TODAY, competitors: digest }, 1800);
 if (!brief) brief = [`**Competitor radar, ${TODAY}** (summary model unavailable, raw counts)`, ...digest.map((d: any) => `• **${d.competitor}**: ${d.meta_ads.error ? `ads not read (${d.meta_ads.error})` : `${d.meta_ads.active_ads} active ads, ${d.meta_ads.new_this_week} new`}; ${d.posts_last_14_days} posts in 14 days`)].join('\n');
 const gaps = results.flatMap((r) => [...(r.adError ? [`${r.c.name} Meta ads (${r.adError})`] : []), ...r.errors.map((e) => `${r.c.name} ${e}`)]);
 brief += `\n\n**No data** ${gaps.length ? gaps.join('; ') : 'none, every channel was read'}`;
-await saveState({ competitors: Object.fromEntries(results.filter((r) => r.ads).map((r) => [r.c.name, { activeAds: r.ads!.activeAds, conceptKeys: r.ads!.concepts.map((x) => x.key) }])) });
-post(brief);
+await post(brief);
+// A competitor whose ads could not be read this week keeps last week's entry, so next week still has a baseline.
+await saveState({ competitors: { ...(prev?.competitors ?? {}), ...Object.fromEntries(results.filter((r) => r.ads).map((r) => [r.c.name, { activeAds: r.ads!.activeAds, conceptKeys: r.ads!.concepts.map((x) => x.key), checkedAt: TODAY }])) } });
 console.log(JSON.stringify(results.map((r) => ({ ads: r.ads?.activeAds ?? null, concepts: r.ads?.concepts.length ?? null, posts: r.posts.length, adError: !!r.adError, socialErrors: r.errors.length }))));
