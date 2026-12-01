@@ -267,7 +267,9 @@ async function metaWeek(c: NonNullable<Client['meta']>, w: Week): Promise<Row[]>
     if (!r.ok) throw new Error(`meta ${r.status}: ${(await r.text()).slice(0, 300)}`);
     const b: any = await r.json();
     for (const x of b.data ?? []) {
-      const results = [...(x.actions ?? []), ...(x.conversions ?? [])].filter((a: any) => c.conversions.includes(String(a.action_type))).reduce((s: number, a: any) => s + Number(a.value ?? 0), 0);
+      // Each type once: from "conversions" when it is there, else from "actions", so nothing counts twice.
+      const valueOf = (t: string) => { const hit = (x.conversions ?? []).find((a: any) => a.action_type === t) ?? (x.actions ?? []).find((a: any) => a.action_type === t); return Number(hit?.value ?? 0); };
+      const results = c.conversions.reduce((sum: number, t: string) => sum + valueOf(t), 0);
       out.push({ id: String(x.campaign_id ?? x.campaign_name ?? '?'), campaign: String(x.campaign_name ?? '?'), spend: Number(x.spend ?? 0), clicks: Number(x.inline_link_clicks ?? 0), impressions: Number(x.impressions ?? 0), results, currency: String(x.account_currency ?? 'USD') });
     }
     url = b.paging?.next ?? null;
