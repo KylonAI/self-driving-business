@@ -296,7 +296,8 @@ const lastAt: Record<string, number> = saved.last_at ?? {};
 const risk: Record<string, string> = saved.risk ?? {};
 let card = readEvent(ev);
 const o = ev.data?.object ?? {};
-if (!card && ev.type === 'invoice.paid' && Number(o.amount_paid) > 0 && existing && risk[existing.id] === 'payment_failed') {
+// Checked before any renewal card: a paid invoice after a failed payment always clears the flag, card on renewal or not.
+if ((!card || card.kind === 'paid') && ev.type === 'invoice.paid' && Number(o.amount_paid) > 0 && existing && risk[existing.id] === 'payment_failed') {
   card = { kind: 'payment_recovered', title: 'Payment recovered', tone: 'success', facts: [{ label: 'Amount paid', value: money(o.amount_paid, o.currency) }], account: { status: 'active' } };
 }
 // Stripe does not promise delivery order: an event older than the last one applied to this account is logged only.
