@@ -17,7 +17,7 @@ It also reads the host's own calendar when that host has a Google Calendar conne
    - the event tied to this booking is at another time in the next 30 days (the host moved it before the scheduler caught up): no reminder for the old time.
    - an event that only shares the guest (a follow-up call next week) is never a reason to skip: the card posts with a note.
    - no calendar connection, read error, or not found: the reminder still posts, with a Calendar line saying so.
-   Calendly booking ids are URLs; the code matches on their last path segment.
+   Calendly booking ids are URLs; the code matches on their last path segment. Check on the rehearsal that your scheduler writes the booking id into the calendar event's description (Cal.com does); if it does not, cancelled and moved calls end in a "not found" card instead of no card. A deleted event that Google returns without its description is not recognised either, with the same safe result.
 4. Earlier emails: if one from the guest in the last three days mentions moving or cancelling, the card adds a "Reschedule?" line asking the host to confirm the call is on.
 5. One tool-free model call writes three questions and an optional "keep in mind" line from the supplied material only. If it returns no valid JSON, the card posts without them.
 6. Save the reminder in state, then post a one-line mention to the host in the guest's record thread and the card under it. Saving first means a failed post is reported once in the run log rather than mentioning the host again on the next runs.
