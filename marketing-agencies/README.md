@@ -47,3 +47,8 @@ Spent with no result: Whitening promo: $120 with no booked visits
 | --- | --- |
 | `client-ads-report.ts` | Generalised from the weekly ads review we run on our own Google Ads and Meta accounts. Strict TypeScript check passes. Dry run (`DRY_RUN = true`, nothing written) reading our own real Google Ads and Meta accounts in place of a client's, three weeks each, with a made-up client account in a fresh Self-driving CRM: 17 of 17 checks passed. Covered: both platforms read; separate tables; the client's rule leading; the three-week series; a secondary Google conversion action counted (it reads 0 without `all_conversions`); a custom Meta pixel event counted on its own; a Meta client with no result types failing with a clear error; a spend-without-result flag; a client with no CRM record skipped before any ad account is read; the card in the client's thread mentioning the owner; the intake log with the company. The weekly guard was checked only inside one run: the week is marked before the card in the log, and a week passed in as already posted is skipped. **Google and Meta ran in separate runs** (one Kylon command carries one Connection's credentials), and the combined card was built from what each returned; one Automation run holding both Connections has not been tried. Not yet run for an agency's real client. |
 | Posting | **Not run.** A dry run never posts the card or saves state, so the record-thread post, the card receipt and the saved weekly guard across runs are untested. |
+| `prompts/monthly-update.md` | Not run. We do not send monthly client reports ourselves. |
+
+## License
+
+[MIT](../LICENSE)
