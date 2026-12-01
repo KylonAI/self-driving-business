@@ -75,11 +75,12 @@ async function saveState(value: Record<string, unknown>) {
   const s = await state.set(value, { businessDate: TODAY });
   if (!s?.saved) console.error('state.set did not confirm; the next run has no baseline');
 }
-/** Post the run's one message in this Automation's Room; a dry run prints it instead. */
-function post(text: string) {
+/** Post the run's one message in this Automation's Room; a dry run prints it instead. Post before saving state, so a
+ *  failed post leaves last run's baseline in place and the same changes are reported next time. */
+async function post(text: string) {
   text = text.replace(/[ \t]+(?:—|–|--)[ \t]+/g, ', ').replace(/[—–]/g, ', '); // house style: no dashes between clauses
   if (DRY_RUN) { console.log('[dry-run] message not posted:\n' + text); return; }
-  sendMessage(text);
+  await sendMessage(text); // a failed post fails the run, so it shows in run history
 }
 // ===== End of shared helpers. =====
 
@@ -92,6 +93,9 @@ const QUESTIONS: string[] = __QUESTIONS__; // 5 to 15 questions a buyer asks bef
 const PAGE_LIMIT = 40; // sitemap pages checked each week (the homepage is always checked)
 const GEMINI_PATH = '/proxy/gemini/publishers/google/models/__GEMINI_MODEL__:generateContent'; // a Flash model with Google Search grounding
 const OPENAI_MODEL = '__OPENAI_MODEL__'; // a GPT model that supports the web_search tool
+// Both answers use the provider's own built-in search (Gemini's Google Search grounding, OpenAI's web_search). That
+// search runs on the provider's side inside one model call; this template makes no agent sub-steps. Gemini with
+// grounding is close to, but not the same as, the AI Overviews shown on google.com.
 const AI_CRAWLERS = ['GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-SearchBot', 'PerplexityBot', 'Google-Extended', 'Googlebot', 'Bingbot'];
 
 const HOST = new URL(SITE).hostname.replace(/^www\./, '');
@@ -99,10 +103,10 @@ const UA = 'Mozilla/5.0 (compatible; SiteCheck/1.0)';
 type Finding = { id: string; page: string; severity: 'P1' | 'P2' | 'P3'; detail: string };
 type Got = { url: string; status: number | 'ERR'; location?: string; type?: string; body?: string };
 
-async function get(url: string, withBody = true): Promise<Got> {
+async function get(url: string, withBody = true, follow = false): Promise<Got> {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const r = await fetch(url, { redirect: 'manual', headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(25_000) });
+      const r = await fetch(url, { redirect: follow ? 'follow' : 'manual', headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(25_000) });
       const body = withBody ? await r.text() : (await r.body?.cancel(), undefined);
       if (r.status >= 500 && attempt === 0) continue;
       return { url, status: r.status, location: r.headers.get('location') ?? undefined, type: r.headers.get('content-type') ?? undefined, body };
@@ -115,49 +119,88 @@ const statusText = (g: Got) => (g.status === 'ERR' ? 'no answer' : g.location ? 
 const unescapeAttr = (v?: string) => v?.replace(/&(amp|quot|#39|lt|gt);/g, (_, e) => ({ amp: '&', quot: '"', '#39': "'", lt: '<', gt: '>' } as Record<string, string>)[e]);
 const metaOf = (html: string, key: string) => unescapeAttr(html.match(new RegExp(`<meta[^>]+(?:name|property)=["']${key}["'][^>]*>`, 'i'))?.[0].match(/content=["']([^"']*)["']/i)?.[1]);
 const canonicalOf = (html: string) => unescapeAttr(html.match(/<link[^>]+rel=["']canonical["'][^>]*>/i)?.[0].match(/href=["']([^"']+)["']/i)?.[1]);
+// norm() is only for comparing URLs; pages are always fetched exactly as the sitemap lists them.
 const norm = (u: string) => u.split('#')[0].replace(/\/$/, '');
+const pathOf = (u: string) => u.replace(/^https?:\/\/[^/]+/, '') || '/';
+
+/** robots.txt as groups: consecutive User-agent lines share the rules that follow them. */
+function robotsGroups(txt: string) {
+  const groups: { agents: string[]; rules: string[] }[] = [];
+  let cur: { agents: string[]; rules: string[] } | null = null;
+  for (const raw of txt.split(/\r?\n/)) {
+    const line = raw.replace(/#.*/, '').trim();
+    const m = line.match(/^([a-z-]+)\s*:\s*(.*)$/i);
+    if (!m) continue;
+    const field = m[1].toLowerCase();
+    if (field === 'user-agent') {
+      if (!cur || cur.rules.length) { cur = { agents: [], rules: [] }; groups.push(cur); }
+      cur.agents.push(m[2].trim().toLowerCase());
+    } else if (cur && (field === 'disallow' || field === 'allow')) cur.rules.push(`${field}:${m[2].trim()}`);
+  }
+  return groups;
+}
+/** True when the group that applies to this crawler (its own, else *) disallows the whole site. */
+function blocksWholeSite(txt: string, bot: string) {
+  const groups = robotsGroups(txt);
+  const g = groups.find((x) => x.agents.includes(bot.toLowerCase())) ?? groups.find((x) => x.agents.includes('*'));
+  return !!g && g.rules.includes('disallow:/') && !g.rules.includes('allow:/');
+}
 const locs = (xml: string) => [...xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/g)].map((m) => m[1].replace(/&amp;/g, '&'));
 
 // ---------- Part 1: the site ----------
 async function checkSite() {
   const findings: Finding[] = [];
+  const checked = new Set<string>(); // every page or item looked at this run; only these can count as fixed
   const add = (f: Finding) => findings.push(f);
   const robots = await get(`${SITE}/robots.txt`);
+  checked.add('/robots.txt');
   if (!ok(robots)) add({ id: 'robots_missing', page: '/robots.txt', severity: 'P2', detail: statusText(robots) });
   else {
     if (!/^sitemap:/im.test(robots.body!)) add({ id: 'robots_no_sitemap_line', page: '/robots.txt', severity: 'P3', detail: 'no Sitemap: line' });
-    const groups = robots.body!.split(/\n(?=user-agent:)/i);
     for (const bot of AI_CRAWLERS) {
-      const g = groups.find((x) => new RegExp(`user-agent:\\s*${bot}\\s*$`, 'im').test(x)) ?? groups.find((x) => /user-agent:\s*\*\s*$/im.test(x));
-      if (g && /^disallow:\s*\/\s*$/im.test(g)) add({ id: 'crawler_blocked', page: bot, severity: 'P1', detail: 'robots.txt blocks the whole site for this crawler' });
+      checked.add(bot);
+      if (blocksWholeSite(robots.body!, bot)) add({ id: 'crawler_blocked', page: bot, severity: 'P1', detail: 'robots.txt blocks the whole site for this crawler' });
     }
   }
   const llms = await get(`${SITE}/llms.txt`, false);
+  checked.add('/llms.txt');
   if (!ok(llms)) add({ id: 'llms_txt_missing', page: '/llms.txt', severity: 'P3', detail: `${statusText(llms)}: AI assistants get no short index of the site` });
 
+  // The sitemap: the robots.txt Sitemap: lines first, then the usual paths. Redirects are followed (many CMSs send
+  // /sitemap.xml on to /sitemap_index.xml); it is only "missing" when none of them answers with XML.
+  const declared = ok(robots) ? [...robots.body!.matchAll(/^sitemap:\s*(\S+)/gim)].map((m) => m[1]) : [];
+  const candidates = [...new Set([...declared, `${SITE}/sitemap.xml`, `${SITE}/sitemap_index.xml`])];
   let urls: string[] = [];
-  const sm = await get(`${SITE}/sitemap.xml`);
-  if (!ok(sm)) add({ id: 'sitemap_missing', page: '/sitemap.xml', severity: 'P1', detail: statusText(sm) });
-  else {
-    urls = locs(sm.body!);
-    for (const nested of urls.filter((u) => u.endsWith('.xml')).slice(0, 10)) { const s = await get(nested); if (ok(s)) urls.push(...locs(s.body!)); else add({ id: 'sitemap_missing', page: nested, severity: 'P1', detail: statusText(s) }); }
-    urls = [...new Set(urls.filter((u) => !u.endsWith('.xml')).map(norm))];
+  let sitemapFound = false;
+  for (const c of candidates) {
+    const sm = await get(c, true, true);
+    if (ok(sm) && /<(urlset|sitemapindex)[\s>]/i.test(sm.body ?? '')) { urls = locs(sm.body!); sitemapFound = true; break; }
   }
+  checked.add('/sitemap.xml');
+  if (!sitemapFound) add({ id: 'sitemap_missing', page: '/sitemap.xml', severity: 'P1', detail: `no sitemap found at ${candidates.map(pathOf).join(', ')}` });
+  else {
+    for (const nested of urls.filter((u) => u.endsWith('.xml')).slice(0, 10)) { const s = await get(nested, true, true); checked.add(pathOf(nested)); if (ok(s)) urls.push(...locs(s.body!)); else add({ id: 'sitemap_missing', page: pathOf(nested), severity: 'P1', detail: statusText(s) }); }
+    const seen = new Set<string>();
+    urls = urls.filter((u) => !u.endsWith('.xml') && !seen.has(norm(u)) && seen.add(norm(u)));
+  }
+  const listed = new Set(urls.map(norm));
   const sitemapCount = urls.length;
-  const sample = [...new Set([norm(SITE), ...urls.slice(0, PAGE_LIMIT)])];
+  const homepage = `${SITE}/`;
+  const sample = [homepage, ...urls.filter((u) => norm(u) !== norm(homepage)).slice(0, PAGE_LIMIT)];
   const pages = await pool(sample, 8, (u) => get(u));
   const shareImages = new Map<string, string>();
   let healthy = 0;
   for (const p of pages) {
-    const path = p.url.replace(/^https?:\/\/[^/]+/, '') || '/';
-    if (!ok(p)) { add({ id: 'page_not_200', page: path, severity: 'P1', detail: `${statusText(p)}${urls.includes(p.url) ? ', listed in the sitemap' : ''}` }); continue; }
+    const path = pathOf(p.url);
+    checked.add(path);
+    if (!ok(p)) { add({ id: 'page_not_200', page: path, severity: 'P1', detail: `${statusText(p)}${listed.has(norm(p.url)) ? ', listed in the sitemap' : ''}` }); continue; }
     if (!(p.type ?? '').includes('html')) continue;
     const h = p.body!;
     let clean = true;
     const flag = (f: Finding) => { add(f); clean = false; };
     const canon = canonicalOf(h);
     if (!canon) flag({ id: 'canonical_missing', page: path, severity: 'P2', detail: 'no rel=canonical' });
-    else if (norm(canon) !== p.url) flag({ id: 'canonical_elsewhere', page: path, severity: 'P2', detail: `canonical points to ${canon}` });
+    else if (norm(new URL(canon, p.url).toString()) !== norm(p.url)) flag({ id: 'canonical_elsewhere', page: path, severity: 'P2', detail: `canonical points to ${canon}` });
     if (/<meta[^>]+name=["']robots["'][^>]+content=["'][^"']*noindex/i.test(h)) flag({ id: 'noindex', page: path, severity: 'P1', detail: 'marked noindex, so search and AI answers skip it' });
     const title = h.match(/<title>([^<]*)<\/title>/i)?.[1]?.trim() ?? '';
     if (title.length < 3) flag({ id: 'title_missing', page: path, severity: 'P2', detail: 'no <title>' });
@@ -170,10 +213,28 @@ async function checkSite() {
     else if (!shareImages.has(img)) shareImages.set(img, path);
     if (clean) healthy++;
   }
+  // Share images: redirects followed (CDNs), then it must answer 200 with an image type and a non-empty body.
   const imgs = [...shareImages.keys()].slice(0, 20);
-  const imgChecks = await pool(imgs, 6, (u) => get(new URL(u, SITE).toString(), false));
-  imgChecks.forEach((g, i) => { if (!ok(g) && g.status !== 206) add({ id: 'share_image_broken', page: shareImages.get(imgs[i])!, severity: 'P2', detail: `share image returns ${statusText(g)}` }); });
-  return { findings, sitemapCount, checked: pages.length, healthy };
+  const imgChecks = await pool(imgs, 6, (u) => imageCheck(new URL(u, SITE).toString()));
+  imgChecks.forEach((problem, i) => { if (problem) add({ id: 'share_image_broken', page: shareImages.get(imgs[i])!, severity: 'P2', detail: `share image ${problem}` }); });
+  return { findings, sitemapCount, checked: pages.length, healthy, checkedPages: checked };
+}
+
+/** Null when the image is fine, else what is wrong with it. */
+async function imageCheck(url: string): Promise<string | null> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const r = await fetch(url, { redirect: 'follow', headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(25_000) });
+      if (r.status >= 500 && attempt === 0) { await r.body?.cancel(); continue; }
+      if (r.status !== 200 && r.status !== 206) { await r.body?.cancel(); return `returns ${r.status}`; }
+      const type = r.headers.get('content-type') ?? '';
+      const size = (await r.arrayBuffer()).byteLength;
+      if (!type.startsWith('image/')) return `is not an image (${type || 'no content type'})`;
+      if (size === 0) return 'is empty';
+      return null;
+    } catch (e) { if (attempt === 1) return 'does not answer'; }
+  }
+  return 'does not answer';
 }
 
 // ---------- Part 2: AI answers ----------
@@ -189,9 +250,11 @@ function classify(question: string, engine: Answer['engine'], text: string, urls
 async function askGemini(q: string): Promise<Answer> {
   try {
     const res = await proxy.fetch(GEMINI_PATH, { method: 'POST', body: { contents: [{ role: 'user', parts: [{ text: q }] }], tools: [{ googleSearch: {} }] }, timeoutMs: 90_000 });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const d: any = await res.json();
     const c = d?.candidates?.[0] ?? {};
     const text = (c.content?.parts ?? []).map((p: any) => p.text ?? '').join('');
+    if (!text.trim()) throw new Error('empty answer'); // an error, never scored as "absent"
     // Grounding links are redirect URLs; the cited site's domain is in web.title.
     const urls = (c.groundingMetadata?.groundingChunks ?? []).map((ch: any) => ch.web ?? {}).map((w: any) => {
       const t = String(w.title ?? '').toLowerCase().replace(/^www\./, '');
@@ -203,9 +266,11 @@ async function askGemini(q: string): Promise<Answer> {
 async function askChatGpt(q: string): Promise<Answer> {
   try {
     const res = await proxy.fetch('/proxy/openai/v1/responses', { method: 'POST', body: { model: OPENAI_MODEL, tools: [{ type: 'web_search' }], input: q }, timeoutMs: 120_000 });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const d: any = await res.json();
     const parts = (d?.output ?? []).filter((o: any) => o.type === 'message').flatMap((m: any) => m.content ?? []);
     const text = parts.map((p: any) => p.text ?? '').join('');
+    if (!text.trim()) throw new Error('empty answer'); // an error, never scored as "absent"
     const urls = parts.flatMap((p: any) => p.annotations ?? []).filter((a: any) => a.type === 'url_citation').map((a: any) => String(a.url));
     return classify(q, 'chatgpt', text, urls);
   } catch (e) { console.error('chatgpt', String(e).slice(0, 160)); return { question: q, engine: 'chatgpt', status: 'error', ourPages: [], domains: [] }; }
@@ -221,7 +286,10 @@ const key = (f: Finding) => `${f.id}|${f.page}`;
 const prevKeys = new Set<string>((prev?.findings ?? []).map(key));
 const nowKeys = new Set(site.findings.map(key));
 const fresh = site.findings.filter((f) => !prevKeys.has(key(f)));
-const resolved = (prev?.findings ?? []).filter((f: Finding) => !nowKeys.has(key(f)));
+// Fixed means: checked again this run and the problem is gone. A page that dropped out of this week's sample keeps
+// its old findings in the baseline, so they are neither "fixed" now nor "new" when the page is checked again.
+const resolved = (prev?.findings ?? []).filter((f: Finding) => site.checkedPages.has(f.page) && !nowKeys.has(key(f)));
+const carried = (prev?.findings ?? []).filter((f: Finding) => !site.checkedPages.has(f.page));
 const cited = answers.filter((a) => a.status === 'cited').length;
 const mentioned = answers.filter((a) => a.status === 'mentioned').length;
 const errors = answers.filter((a) => a.status === 'error').length;
@@ -257,6 +325,6 @@ if (!report) {
     ...site.findings.filter((f) => f.severity === 'P1').slice(0, 5).map((f) => `• ${f.page}: ${f.detail}`)].join('\n');
 }
 if (prev) report += `\n\nSince last week: ${fresh.length} new problem(s), ${resolved.length} fixed.`;
-await saveState({ findings: site.findings, cited, checkedAt: NOW.toISOString() });
-post(report);
+await post(report);
+await saveState({ findings: [...site.findings, ...carried], cited, checkedAt: NOW.toISOString() });
 console.log(JSON.stringify({ pages: site.checked, findings: site.findings.length, answers: answers.length, cited, mentioned, errors }));

@@ -56,11 +56,13 @@ Audit our website for search and AI answers and show me the result first. Then h
 Rules: never change or publish anything on our site without my approval. Start with step 1.
 ```
 
+The launch prompt names Google AI Overviews. The weekly template asks Gemini with Google Search grounding, which is close to but not the same as the Overviews shown on google.com, and reports it as Gemini.
+
 ## What has been tested
 
 | Part | Status |
 | --- | --- |
-| `weekly-seo-geo-check.ts` | Generalised from the weekly SEO/GEO report we run on our own site every Monday. Strict TypeScript check passes. Dry run (`DRY_RUN = true`: posts nothing, saves no state) on our own live site with 5 questions: 40 pages checked plus robots, sitemap, llms.txt and share images, 10 AI answers (5 per engine, 0 errors), the report written by the model, about 32 seconds. A second dry run with a made-up previous week found the fixed problem and the carried-over one, and said cited answers went from 1 to 2. Not yet run on a client's site or saved as a live Automation from this file. |
+| `weekly-seo-geo-check.ts` | Generalised from the weekly SEO/GEO report we run on our own site every Monday. Strict TypeScript check passes. Dry run (`DRY_RUN = true`: posts nothing, saves no state) on our own live site with 5 questions: 40 pages checked plus robots, sitemap, llms.txt and share images, 10 AI answers (5 per engine, 0 errors), the report written by the model, about 32 seconds. A second dry run with a made-up previous week found the fixed problem and the carried-over one, and said cited answers went from 1 to 2. Not yet run on a client's site or saved as a live Automation from this file. After review fixes (sitemap found through robots.txt and redirects, pages fetched exactly as listed, failed or empty AI answers counted as errors, "fixed" only for pages checked again, shared robots groups, share images checked for a real image): dry run again on the same site, 41 pages, 10 AI answers, 0 errors, about 30 seconds. With a made-up previous week that had a problem on a page outside this week's sample, that problem was kept, not reported as fixed. Five robots.txt cases, including two crawlers sharing one `Disallow: /`, pass as a quick check. |
 | Posting and saved state | **Not run.** A dry run never posts or saves, so the Room message and the week-over-week state across real runs are untested from this file. |
 | `prompts/scorecard.md`, `prompts/fix-drafts.md` | Not run as written. They follow the way we review our own report and hand fixes to the site owner. |
 
