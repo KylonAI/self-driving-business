@@ -1,0 +1,29 @@
+# Self-driving business
+
+Workflows that run parts of a business by themselves, packaged so an agent can set them up for a team.
+
+Each folder is one use case we run with [Kylon](https://kylon.io/?utm_source=github&utm_medium=referral&utm_campaign=self-driving-business): the Skills an agent installs, Automation templates, prompts and a plain account of what has been tested. People stay in charge where it matters: agents draft, a person approves and sends.
+
+They are written for agencies and consultants who build AI systems for their clients, and for teams setting one up for themselves. Nothing here holds real customer data, ids or keys; every company and address in the docs is made up.
+
+## Use cases
+
+Newest first.
+
+| Use case | What it does | Folder | Page |
+| --- | --- | --- | --- |
+| Self-driving CRM | A CRM that keeps itself current from email, meetings, bookings and forms, moves deals from what customers say, and learns the team's rules. Its own repo. | [KylonAI/self-driving-crm](https://github.com/KylonAI/self-driving-crm) | [kylon.io](https://kylon.io/use-cases/self-driving-crm?utm_source=github&utm_medium=referral&utm_campaign=self-driving-crm) |
+
+## How to use a folder
+
+1. Read the folder's README first. It says what the use case does, what it needs connected, and what has and has not been tested.
+2. Add the folders under its `skills/` as workspace skills in Kylon (or point your own agent, such as Claude Code or Codex, at them).
+3. In the Room where the work should happen, ask the agent to set it up with that skill. It asks for your rules one at a time and builds nothing until you approve.
+
+## Contributing
+
+Issues and pull requests are welcome, especially from people running one of these at a client. Keep demo data made up (`example.com` style addresses, invented companies) and never commit customer data, keys or workspace ids.
+
+## License
+
+[MIT](LICENSE)
