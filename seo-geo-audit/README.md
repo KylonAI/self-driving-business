@@ -1,0 +1,71 @@
+# SEO and AI search audit
+
+A site check that also asks ChatGPT and Google's AI what they say about your market, every week.
+
+- **The site, page by page.** Robots rules for AI crawlers, the sitemap, llms.txt, and on each page the canonical tag, noindex, title, description, heading, structured data and share image. Every problem names its page.
+- **The AI answers.** Your buyers' questions go to ChatGPT (web search) and Gemini (Google Search grounding). For each answer: does it link to your site, only name you, or leave you out, and which other sites win it.
+- **Only what changed.** From the second week the report says what is new and what was fixed, and the fix it would draft next.
+
+It reads public pages and asks two models. It never changes the site: fixes are drafted for a person to approve. See the page on [kylon.io](https://kylon.io/use-cases/seo-geo-audit?utm_source=github&utm_medium=referral&utm_campaign=seo-geo-audit).
+
+## What runs each step
+
+| Step in the launch prompt | What runs it |
+| --- | --- |
+| 1 Site address and three questions | the agent, with [`SKILL.md`](skills/seo-geo-audit-practice/SKILL.md) |
+| 2 Check the homepage and sitemap pages | [`weekly-seo-geo-check.ts`](skills/seo-geo-audit-practice/code/automations/weekly-seo-geo-check.ts), part 1 |
+| 3 Ask ChatGPT and Google's AI | [`weekly-seo-geo-check.ts`](skills/seo-geo-audit-practice/code/automations/weekly-seo-geo-check.ts), part 2 |
+| 4 One score card | the same run's report, or [`prompts/scorecard.md`](skills/seo-geo-audit-practice/prompts/scorecard.md) for the first one in chat |
+| 5 Draft the fixes and one new page | [`prompts/fix-drafts.md`](skills/seo-geo-audit-practice/prompts/fix-drafts.md) |
+| 6 Search Console and the weekly re-check | Search Console: not included (connect it in Kylon); weekly re-check: the Automation on a Monday schedule |
+
+A report, with made-up data:
+
+```
+SEO and AI search check, 2026-11-30
+40 pages checked, 36 without problems. AI answers cite the site in 3 of 16, up from 1 last week.
+Fix first
+• /services/implants: marked noindex, so search and AI answers skip it. Remove the tag.
+• /pricing: canonical points to /pricing-old. Point it at itself.
+AI answers
+Cited for "same day crown cost" (home page). Left out of "best dentist for implants near me"; healthline.example and a rival clinic win it.
+Next step
+A page that answers "how long do implants take" in its first paragraph, drafted for you to approve.
+Since last week: 1 new problem(s), 2 fixed.
+```
+
+## Set it up for a client
+
+1. Add `skills/seo-geo-audit-practice/` from this folder as a workspace skill in Kylon (or point your own agent at it).
+2. In the client's Room, paste the launch prompt below, or ask: "Set up the SEO and AI search audit with the seo-geo-audit-practice skill." The agent asks for the site and the questions, runs the first check and shows the score card before saving anything.
+3. Fill the placeholders in `weekly-seo-geo-check.ts` (site, brand name, questions, model names), rehearse with `DRY_RUN = true`, then save it as an Automation with cron `0 8 * * 1` in the client's time zone.
+4. Optional: connect Google Search Console in Kylon so the questions come from real searches.
+
+The launch prompt:
+
+```text
+Audit our website for search and AI answers and show me the result first. Then help us fix it one step at a time, and wait for my OK before you move on.
+
+1. Ask for our site address and the three questions we most want to be found for. Do not ask me to connect anything yet.
+2. Check the homepage and ten pages from our sitemap: titles, descriptions, canonical tags, indexing, robots.txt and llms.txt, structured data and share images. List every problem with the page it is on.
+3. Ask ChatGPT and Google AI Overviews our three questions plus five you write from our site. Record who is cited, whether we are, and which page is used.
+4. Give me one score card: the technical problems, the AI answers we win and lose, and the three fixes that matter most.
+5. Draft those fixes, and one new page for the question where a competitor is cited instead of us. Nothing is published until I approve it.
+6. Offer to connect Google Search Console so the next check uses our real search data, and set a weekly re-check that reports only what changed.
+
+Rules: never change or publish anything on our site without my approval. Start with step 1.
+```
+
+The launch prompt names Google AI Overviews. The weekly template asks Gemini with Google Search grounding, which is close to but not the same as the Overviews shown on google.com, and reports it as Gemini.
+
+## What has been tested
+
+| Part | Status |
+| --- | --- |
+| `weekly-seo-geo-check.ts` | Generalised from the weekly SEO/GEO report we run on our own site every Monday. Strict TypeScript check passes. Dry run (`DRY_RUN = true`: posts nothing, saves no state) on our own live site with 5 questions: 40 pages checked plus robots, sitemap, llms.txt and share images, 10 AI answers (5 per engine, 0 errors), the report written by the model, about 32 seconds. A second dry run with a made-up previous week found the fixed problem and the carried-over one, and said cited answers went from 1 to 2. Not yet run on a client's site or saved as a live Automation from this file. After review fixes (sitemap found through robots.txt and redirects, pages fetched exactly as listed, failed or empty AI answers counted as errors, "fixed" only for pages checked again, shared robots groups, share images checked for a real image): dry run again on the same site, 41 pages, 10 AI answers, 0 errors, about 30 seconds. With a made-up previous week that had a problem on a page outside this week's sample, that problem was kept, not reported as fixed. Five robots.txt cases, including two crawlers sharing one `Disallow: /`, pass as a quick check. |
+| Posting and saved state | **Not run.** A dry run never posts or saves, so the Room message and the week-over-week state across real runs are untested from this file. |
+| `prompts/scorecard.md`, `prompts/fix-drafts.md` | Not run as written. They follow the way we review our own report and hand fixes to the site owner. |
+
+## License
+
+[MIT](../LICENSE)
