@@ -93,6 +93,9 @@ const QUESTIONS: string[] = __QUESTIONS__; // 5 to 15 questions a buyer asks bef
 const PAGE_LIMIT = 40; // sitemap pages checked each week (the homepage is always checked)
 const GEMINI_PATH = '/proxy/gemini/publishers/google/models/__GEMINI_MODEL__:generateContent'; // a Flash model with Google Search grounding
 const OPENAI_MODEL = '__OPENAI_MODEL__'; // a GPT model that supports the web_search tool
+// Optional: the rival businesses' own domains, e.g. ['rivalclinic.example']. Their sites are kept out of the citation
+// targets (you cannot get listed on a rival's site); leave [] when unknown and the owner can strike them from the list.
+const COMPETITORS: string[] = [];
 // Both answers use the provider's own built-in search (Gemini's Google Search grounding, OpenAI's web_search). That
 // search runs on the provider's side inside one model call; this template makes no agent sub-steps. Gemini with
 // grounding is close to, but not the same as, the AI Overviews shown on google.com.
@@ -298,6 +301,34 @@ const rivals = new Map<string, number>();
 for (const a of answers) if (a.status !== 'error') for (const d of a.domains) if (!isOurs(d)) rivals.set(d, (rivals.get(d) ?? 0) + 1);
 const topRivals = [...rivals.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
 const lost = [...new Set(answers.filter((a) => a.status === 'absent').map((a) => a.question))];
+// Where to get named: the other sites that win the answers we are left out of. One that is not a rival business (a
+// review site, a "best of" list, a directory, a news or community page) is a place to get mentioned, so it becomes a
+// citation target. Ranked by how many of the missed questions it wins, then by how many answers.
+// Subdomains count as their own site (m.yelp.com and yelp.com are scored apart).
+const rivalHosts = COMPETITORS.map((c) => c.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '')).filter(Boolean);
+const isRival = (d: string) => rivalHosts.some((c) => d === c || d.endsWith('.' + c));
+const winners = new Map<string, { answers: number; questions: Set<string> }>();
+for (const a of answers) {
+  if (a.status !== 'absent') continue;
+  for (const d of a.domains) {
+    if (isOurs(d)) continue;
+    const w = winners.get(d) ?? { answers: 0, questions: new Set<string>() };
+    w.answers++; w.questions.add(a.question); winners.set(d, w);
+  }
+}
+// New and gone are judged against every non-rival winner, not only the top of the list, so a site sliding from 8th to
+// 9th is not reported gone. A week where no AI call succeeded compares nothing and keeps last week's list.
+const winnerSites = [...winners.keys()].filter((d) => !isRival(d));
+const prevTargets: string[] | null = answered > 0 && Array.isArray(prev?.targets) ? prev.targets : null;
+const citationTargets = [...winners.entries()]
+  .filter(([d]) => !isRival(d))
+  .sort((a, b) => b[1].questions.size - a[1].questions.size || b[1].answers - a[1].answers)
+  .slice(0, 8)
+  .map(([d, w]) => ({ site: d, questions_won: w.questions.size, answers_won: w.answers, questions: [...w.questions].slice(0, 3),
+    new_this_week: prevTargets ? !prevTargets.includes(d) : null }));
+const droppedTargets = prevTargets ? prevTargets.filter((d) => !winners.has(d) && !isRival(d)) : [];
+const winnersByQuestion = lost.map((q) => ({ question: q,
+  won_by: [...new Set(answers.filter((a) => a.question === q && a.status === 'absent').flatMap((a) => a.domains).filter((d) => !isOurs(d)))].slice(0, 4) }));
 
 const material = {
   site: SITE, date: TODAY, first_run: !prev,
@@ -305,7 +336,9 @@ const material = {
   findings: site.findings.map((f) => ({ ...f, new_this_week: prev ? !prevKeys.has(key(f)) : null })),
   resolved_since_last_week: resolved.map((f: Finding) => `${f.id} ${f.page}`),
   ai_answers: { asked: answers.length, answered, cited, mentioned_without_link: mentioned, last_week_cited: prev?.cited ?? null },
-  questions_where_we_are_absent: lost,
+  questions_where_we_are_absent: winnersByQuestion,
+  citation_targets: citationTargets,
+  citation_targets_gone_since_last_week: droppedTargets,
   most_cited_other_sites: topRivals,
   our_pages_cited: [...new Set(answers.flatMap((a) => a.ourPages))].slice(0, 10),
 };
@@ -315,16 +348,18 @@ Shape, as chat markdown:
 One line: pages checked and how many have no problems; AI answers that cite the site out of those answered${prev ? ', against last week' : ''}.
 **Fix first** up to three bullets, the most serious problems (P1 before P2), each naming the page and what to change.
 **AI answers** where the site is cited, where only the name is mentioned, which questions it is missing from, and which other sites win those answers.
+**Where to get named** up to three citation_targets, each with one of its questions and its questions_won (how many of the missed questions it wins); say which are new this week when that is known, and name any in citation_targets_gone_since_last_week in one short clause. Getting listed, reviewed or mentioned on these sites is the off-site step. Skip this part when citation_targets is empty.
 **Next step** one line: the fix or new page that would matter most, offered as a draft for the owner to approve.
-Rules: start bullets with •, no em or en dashes, no emojis, under 220 words. When first_run is false, say what is new and what was fixed since last week.`;
+Rules: start bullets with •, no em or en dashes, no emojis, under 260 words. When first_run is false, say what is new and what was fixed since last week.`;
 let report = await modelText(SYSTEM, material, 1200);
 if (!report) {
   report = [`**SEO and AI search check, ${TODAY}** (summary model unavailable, raw counts)`,
     `Pages: ${site.healthy}/${site.checked} checked pages have no problems; ${site.sitemapCount} in the sitemap.`,
     `AI answers: cited in ${cited}/${answered}, name only in ${mentioned}${errors ? `, ${errors} errors` : ''}.`,
-    ...site.findings.filter((f) => f.severity === 'P1').slice(0, 5).map((f) => `• ${f.page}: ${f.detail}`)].join('\n');
+    ...site.findings.filter((f) => f.severity === 'P1').slice(0, 5).map((f) => `• ${f.page}: ${f.detail}`),
+    ...(citationTargets.length ? [`Where to get named: ${citationTargets.slice(0, 3).map((t) => `${t.site} (${t.questions_won} missed question(s))`).join(', ')}.`] : [])].join('\n');
 }
 if (prev) report += `\n\nSince last week: ${fresh.length} new problem(s), ${resolved.length} fixed.`;
 await post(report);
-await saveState({ findings: [...site.findings, ...carried], cited, checkedAt: NOW.toISOString() });
-console.log(JSON.stringify({ pages: site.checked, findings: site.findings.length, answers: answers.length, cited, mentioned, errors }));
+await saveState({ findings: [...site.findings, ...carried], cited, targets: answered > 0 ? winnerSites.slice(0, 60) : (prev?.targets ?? []), checkedAt: NOW.toISOString() });
+console.log(JSON.stringify({ pages: site.checked, findings: site.findings.length, answers: answers.length, cited, mentioned, errors, citation_targets: citationTargets.length }));

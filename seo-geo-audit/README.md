@@ -4,6 +4,7 @@ A site check that also asks ChatGPT and Google's AI what they say about your mar
 
 - **The site, page by page.** Robots rules for AI crawlers, the sitemap, llms.txt, and on each page the canonical tag, noindex, title, description, heading, structured data and share image. Every problem names its page.
 - **The AI answers.** Your buyers' questions go to ChatGPT (web search) and Gemini (Google Search grounding). For each answer: does it link to your site, only name you, or leave you out, and which other sites win it.
+- **Where to get named.** The sites that win the answers you are left out of, minus the rival sites you list: review sites, "best of" lists, directories, news and community pages. Getting listed or mentioned there is the off-site step, ranked by how many of your missed questions each one wins.
 - **Only what changed.** From the second week the report says what is new and what was fixed, and the fix it would draft next.
 
 It reads public pages and asks two models. It never changes the site: fixes are drafted for a person to approve. See the page on [kylon.io](https://kylon.io/use-cases/seo-geo-audit?utm_source=github&utm_medium=referral&utm_campaign=seo-geo-audit).
@@ -29,6 +30,8 @@ Fix first
 • /pricing: canonical points to /pricing-old. Point it at itself.
 AI answers
 Cited for "same day crown cost" (home page). Left out of "best dentist for implants near me"; healthline.example and a rival clinic win it.
+Where to get named
+• reviews.example wins 2 of the questions you miss, including "best dentist for implants near me". New this week.
 Next step
 A page that answers "how long do implants take" in its first paragraph, drafted for you to approve.
 Since last week: 1 new problem(s), 2 fixed.
@@ -38,7 +41,7 @@ Since last week: 1 new problem(s), 2 fixed.
 
 1. Add `skills/seo-geo-audit-practice/` from this folder as a workspace skill in Kylon (or point your own agent at it).
 2. In the client's Room, paste the launch prompt below, or ask: "Set up the SEO and AI search audit with the seo-geo-audit-practice skill." The agent asks for the site and the questions, runs the first check and shows the score card before saving anything.
-3. Fill the placeholders in `weekly-seo-geo-check.ts` (site, brand name, questions, model names), rehearse with `DRY_RUN = true`, then save it as an Automation with cron `0 8 * * 1` in the client's time zone.
+3. Fill the placeholders in `weekly-seo-geo-check.ts` (site, brand name, questions, model names, and optionally the rivals' own website addresses), rehearse with `DRY_RUN = true`, then save it as an Automation with cron `0 8 * * 1` in the client's time zone.
 4. Optional: connect Google Search Console in Kylon so the questions come from real searches.
 
 The launch prompt:
@@ -63,6 +66,7 @@ The launch prompt names Google AI Overviews. The weekly template asks Gemini wit
 | Part | Status |
 | --- | --- |
 | `weekly-seo-geo-check.ts` | Generalised from the weekly SEO/GEO report we run on our own site every Monday. Strict TypeScript check passes. Dry run (`DRY_RUN = true`: posts nothing, saves no state) on our own live site with 5 questions: 40 pages checked plus robots, sitemap, llms.txt and share images, 10 AI answers (5 per engine, 0 errors), the report written by the model, about 32 seconds. A second dry run with a made-up previous week found the fixed problem and the carried-over one, and said cited answers went from 1 to 2. Not yet run on a client's site or saved as a live Automation from this file. After review fixes (sitemap found through robots.txt and redirects, pages fetched exactly as listed, failed or empty AI answers counted as errors, "fixed" only for pages checked again, shared robots groups, share images checked for a real image): dry run again on the same site, 41 pages, 10 AI answers, 0 errors, about 30 seconds. With a made-up previous week that had a problem on a page outside this week's sample, that problem was kept, not reported as fixed. Five robots.txt cases, including two crawlers sharing one `Disallow: /`, pass as a quick check. |
+| Citation targets (added 2026-12-13) | Strict TypeScript check passes. The ranking, rival filter, per-question winners and new or gone since last week were run on a made-up set of answers (two lost questions, one rival with a subdomain, one cited, one name-only and one failed answer) with and without a previous week: rivals and their subdomains drop out, only answers we are left out of count, rival addresses typed with https, www or capitals still match, a site is called gone only when it stopped winning any missed answer, and a week where every AI call fails compares nothing and keeps last week's list. Not yet run against live AI answers. |
 | Posting and saved state | **Not run.** A dry run never posts or saves, so the Room message and the week-over-week state across real runs are untested from this file. |
 | `prompts/scorecard.md`, `prompts/fix-drafts.md` | Not run as written. They follow the way we review our own report and hand fixes to the site owner. |
 

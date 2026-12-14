@@ -16,6 +16,8 @@ Both search tools run on the provider's side inside one model call. The template
 
 The report also lists the other domains cited most often across the answers. Those are the pages a new or better page has to beat.
 
+Citation targets come from the answers the site is left out of only: every other domain cited there, minus the site's own and the rival addresses listed in setup, ranked by how many missed questions it wins. They are the places to get listed, reviewed or mentioned.
+
 ## Choosing questions
 
 - Mostly questions without the brand in them: what a buyer types before they know the business ("best implant dentist in Austin", "same day crown cost"). Two or three brand questions show whether the AI describes the business correctly.
