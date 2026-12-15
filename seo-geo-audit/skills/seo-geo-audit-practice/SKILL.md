@@ -1,6 +1,6 @@
 ---
 name: seo-geo-audit-practice
-description: Set up a weekly SEO and AI search audit for one website in Kylon. Checks the site's plumbing page by page (robots rules for AI crawlers, sitemap, llms.txt, canonical, noindex, titles, descriptions, headings, structured data, share images), asks ChatGPT with web search and Gemini with Google Search the buyer questions that matter, records whether the site is cited, only named or left out and who wins instead, and reports only what changed each week. Fixes and new pages are drafted for a person to approve. Use when someone asks for an SEO audit, an AI search or GEO visibility check, why ChatGPT does not recommend them, or a weekly site health report.
+description: Set up a weekly SEO and AI search audit for one website in Kylon. Checks the site's plumbing page by page (robots rules for AI crawlers, sitemap, llms.txt, canonical, noindex, titles, descriptions, headings, structured data, share images), asks ChatGPT with web search and Gemini with Google Search the buyer questions that matter, records whether the site is cited, only named or left out and who wins instead, turns the non-rival winners into a list of sites to get named on, and reports only what changed each week. Fixes and new pages are drafted for a person to approve. Use when someone asks for an SEO audit, an AI search or GEO visibility check, why ChatGPT does not recommend them, or a weekly site health report.
 ---
 
 # SEO and AI search audit
@@ -14,7 +14,8 @@ Ask, one question at a time, and write each answer into the Room guideline with 
 1. The site address (the canonical host, with or without www).
 2. How people write the business name, so a mention without a link is still caught.
 3. Five to fifteen questions a buyer asks before choosing a business like this one. Offer a draft list from the site's own pages and let them edit it. Include two or three that name the business, the rest should not.
-4. Who approves changes to the site, and the day and time zone for the weekly report.
+4. Optional: the website addresses of their main rivals, so those sites stay out of the "where to get named" list. Skip if they don't know.
+5. Who approves changes to the site, and the day and time zone for the weekly report.
 
 Do not ask them to connect anything before the first result. Google Search Console is offered after it, as a way to pick questions from real searches.
 
