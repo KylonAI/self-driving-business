@@ -4,7 +4,7 @@ Part 1 of `weekly-seo-geo-check.ts`. Read only: plain HTTP GETs. Pages are fetch
 
 ## What it checks
 
-- **robots.txt:** present, has a `Sitemap:` line, and does not block the whole site for any of the crawlers AI assistants and search engines use (GPTBot, OAI-SearchBot, ChatGPT-User, ClaudeBot, Claude-SearchBot, PerplexityBot, Google-Extended, Googlebot, Bingbot). A crawler with no group of its own falls back to the `*` group.
+- **robots.txt:** present, has a `Sitemap:` line, and does not block the whole site for any of the crawlers AI assistants and search engines use (GPTBot, OAI-SearchBot, ChatGPT-User, ClaudeBot, Claude-SearchBot, Claude-User, PerplexityBot, Perplexity-User, Google-Extended, Googlebot, Bingbot). A crawler with no group of its own falls back to the `*` group.
 - **llms.txt:** present. It gives AI assistants a short index of the site. Missing is a P3, not an error.
 - **sitemap:** the `Sitemap:` lines in robots.txt first, then `/sitemap.xml` and `/sitemap_index.xml`, following redirects. Nested sitemaps are followed (up to ten). The homepage plus the first `PAGE_LIMIT` URLs are checked each week, each fetched exactly as the sitemap lists it (a trailing slash is kept); URLs are only normalised when compared.
 - **Each page:** returns 200; canonical present and pointing at itself; not `noindex`; a `<title>` (flagged when over 65 characters), a meta description, an `<h1>`, JSON-LD structured data, and an `og:image` or `twitter:image` that loads.
