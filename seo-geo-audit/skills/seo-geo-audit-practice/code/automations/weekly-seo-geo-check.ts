@@ -273,7 +273,7 @@ const isOurs = (d: string) => d === HOST || d.endsWith('.' + HOST);
 
 function classify(question: string, engine: Engine, run: number, text: string, urls: string[], usage?: CallUsage): Answer {
   const domains = [...new Set(urls.map(domainOf).filter(Boolean))];
-  const ourPages = [...new Set(urls.filter((u) => isOurs(domainOf(u))).map((u) => u.split('?')[0]))];
+  const ourPages = [...new Set(urls.filter((u) => isOurs(domainOf(u))).map((u) => u.split(/[?#]/)[0]))];
   const mentioned = new RegExp(`\\b${BRAND.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(text);
   return { question, engine, run, status: ourPages.length ? 'cited' : mentioned ? 'mentioned' : 'absent', ourPages, domains, usage };
 }
@@ -285,14 +285,20 @@ async function askGemini(q: string, run: number): Promise<Answer> {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const d: any = await res.json();
     const c = d?.candidates?.[0] ?? {};
-    const text = (c.content?.parts ?? []).map((p: any) => p.text ?? '').join('');
+    // Exclude hidden thinking parts (Gemini 2.5 Flash) so reasoning text is never scored as a visible mention.
+    const text = (c.content?.parts ?? []).filter((p: any) => !p?.thought).map((p: any) => p.text ?? '').join('');
     if (!text.trim()) throw new Error('empty answer'); // an error, never scored as "absent"
     // Grounding links are redirect URLs; the cited site's domain is in web.title.
     const urls = (c.groundingMetadata?.groundingChunks ?? []).map((ch: any) => ch.web ?? {}).map((w: any) => {
-      const t = String(w.title ?? '').toLowerCase().replace(/^www\./, '');
+      const t = String(w.domain ?? w.title ?? '').trim().toLowerCase().replace(/^www\./, '');
       return domainOf(String(w.uri ?? '')) === 'vertexaisearch.cloud.google.com' ? (/^[a-z0-9.-]+\.[a-z]{2,}$/.test(t) ? `https://${t}/` : '') : String(w.uri ?? '');
     }).filter(Boolean);
-    const usage: CallUsage = { inputTokens: num(d?.usageMetadata?.promptTokenCount) ?? undefined, outputTokens: num(d?.usageMetadata?.candidatesTokenCount) ?? undefined, ms: Date.now() - t0 };
+    const usage: CallUsage = {
+      inputTokens: num(d?.usageMetadata?.promptTokenCount) ?? undefined,
+      outputTokens: num(d?.usageMetadata?.candidatesTokenCount) ?? undefined,
+      webSearchRequests: Array.isArray(c.groundingMetadata?.webSearchQueries) ? c.groundingMetadata.webSearchQueries.length : undefined,
+      ms: Date.now() - t0,
+    };
     return classify(q, 'gemini', run, text, urls, usage);
   } catch (e) { console.error('gemini', String(e).slice(0, 160)); return { question: q, engine: 'gemini', run, status: 'error', ourPages: [], domains: [], usage: { ms: Date.now() - t0 } }; }
 }
@@ -366,7 +372,7 @@ async function askPerplexity(q: string, run: number): Promise<Answer> {
 async function askGoogleAiOverview(q: string, run: number): Promise<Answer> {
   const t0 = Date.now();
   try {
-    const r = await proxy.treg('anyapi.google.serp.ai_overview', { body: { prompt: q }, timeoutMs: 60_000 });
+    const r = await proxy.treg('anyapi.google.serp.ai_overview', { body: { prompt: q }, timeoutMs: 90_000 });
     const out: any = r.output ?? {};
     const costUsd = num(out.costUsd) ?? num(out?.data?.costUsd) ?? undefined;
     // Google does not show an AI Overview for every query; record that separately rather than as absent or error.
@@ -376,7 +382,7 @@ async function askGoogleAiOverview(q: string, run: number): Promise<Answer> {
     const text = String(out?.data?.answer ?? out?.data?.answerMarkdown ?? out?.answer ?? '');
     if (!text.trim()) throw new Error('empty overview');
     const rawCites = Array.isArray(out?.data?.citations) ? out.data.citations : Array.isArray(out?.citations) ? out.citations : [];
-    const urls = rawCites.map((c: any) => (typeof c === 'string' ? c : String(c?.url ?? ''))).filter(Boolean);
+    const urls = rawCites.map((c: any) => (typeof c === 'string' ? c : String(c?.url ?? c?.link ?? ''))).filter(Boolean);
     return classify(q, 'google_ai_overview', run, text, urls, { costUsd, ms: Date.now() - t0 });
   } catch (e) { console.error('google_ai_overview', String(e).slice(0, 160)); return { question: q, engine: 'google_ai_overview', run, status: 'error', ourPages: [], domains: [], usage: { ms: Date.now() - t0 } }; }
 }
@@ -397,13 +403,17 @@ function wilsonHalfWidthPp(k: number, n: number): number | null {
   return round1(half * 100);
 }
 
-/** Week-over-week rate difference with Agresti-Caffo 95% noise threshold. */
+/** Week-over-week rate difference tested with the unrounded 95% Agresti-Caffo interval. */
 function compareRate(k1: number, n1: number, k0: number | null, n0: number | null) {
   if (k0 === null || n0 === null || n1 <= 0 || n0 <= 0) return null;
-  const deltaPp = round1((k1 / n1 - k0 / n0) * 100);
+  const rawDelta = k1 / n1 - k0 / n0;
+  const deltaPp = round1(rawDelta * 100);
   const p1 = (k1 + 1) / (n1 + 2), p0 = (k0 + 1) / (n0 + 2);
-  const thresholdPp = round1(1.96 * Math.sqrt((p1 * (1 - p1)) / (n1 + 2) + (p0 * (1 - p0)) / (n0 + 2)) * 100);
-  const signal = n1 >= 20 && n0 >= 20 && Math.abs(deltaPp) > thresholdPp ? (deltaPp > 0 ? 'up' : 'down') : 'within_noise';
+  const half = 1.96 * Math.sqrt((p1 * (1 - p1)) / (n1 + 2) + (p0 * (1 - p0)) / (n0 + 2));
+  const thresholdPp = round1(half * 100);
+  const acDelta = p1 - p0;
+  const sig = n1 >= 20 && n0 >= 20 && Math.abs(acDelta) > half && Math.sign(acDelta) === Math.sign(rawDelta);
+  const signal = sig ? (rawDelta > 0 ? 'up' : 'down') : 'within_noise';
   return { delta_pp: deltaPp, noise_threshold_pp: thresholdPp, signal };
 }
 
@@ -416,10 +426,15 @@ if (!DRY_RUN && !prev?.inProgress && typeof prev?.checkedAt === 'string' && days
   console.log(JSON.stringify({ status: 'already_completed_recently', checkedAt: prev.checkedAt }));
   return;
 }
+// Deduplicate configured questions and engines up front so duplicate entries never stall multi-pass completion.
+const uniqueQuestions = [...new Set(QUESTIONS.map((q) => q.trim()).filter(Boolean))];
+const uniqueEngines = [...new Set(ENGINES)];
+
 // Resume an unfinished multi-pass run started within the last 6 hours (safe even across UTC midnight).
-const inProgressStart = typeof prev?.inProgress?.startedAt === 'string' ? prev.inProgress.startedAt : null;
+const rawStart = typeof prev?.inProgress?.startedAt === 'string' ? prev.inProgress.startedAt : null;
+const inProgressStart = rawStart && Number.isFinite(Date.parse(rawStart)) ? rawStart : null;
 const resuming = !!prev?.inProgress && (inProgressStart ? daysSince(inProgressStart) < 0.25 : prev.inProgress.date === TODAY);
-const runStartedAt = resuming ? (inProgressStart ?? NOW.toISOString()) : NOW.toISOString();
+const runStartedAt = resuming && inProgressStart ? inProgressStart : NOW.toISOString();
 const doneMap = new Map<string, Answer>();
 if (resuming && Array.isArray(prev.inProgress.answers)) {
   for (const a of prev.inProgress.answers as Answer[]) {
@@ -429,8 +444,8 @@ if (resuming && Array.isArray(prev.inProgress.answers)) {
 
 const allJobs: { q: string; engine: Engine; run: number; key: string }[] = [];
 for (let run = 1; run <= RUNS_PER_QUESTION; run++) {
-  for (const q of QUESTIONS) {
-    for (const engine of ENGINES) {
+  for (const q of uniqueQuestions) {
+    for (const engine of uniqueEngines) {
       allJobs.push({ q, engine, run, key: jobKey(q, engine, run) });
     }
   }
@@ -462,13 +477,13 @@ const aiPromise = Promise.all(
 
 const [site] = await Promise.all([sitePromise, aiPromise]);
 const collected = [...doneMap.entries()].filter(([k]) => allowedKeys.has(k)).map(([, v]) => v);
-const remaining = allJobs.length - collected.length;
+const remaining = allowedKeys.size - collected.length;
 
 if (remaining > 0) {
   // Preserve last completed week's baseline untouched while storing today's partial sample for the follow-up pass.
-  const baseline = prev ? { findings: prev.findings ?? [], cited: prev.cited ?? null, answered: prev.answered ?? null, targets: prev.targets ?? [], byEngine: prev.byEngine ?? null, checkedAt: prev.checkedAt ?? null } : {};
+  const baseline = prev?.checkedAt ? { findings: prev.findings ?? [], cited: prev.cited ?? null, answered: prev.answered ?? null, targets: prev.targets ?? [], byEngine: prev.byEngine ?? null, checkedAt: prev.checkedAt } : {};
   await saveState({ ...baseline, inProgress: { startedAt: runStartedAt, date: TODAY, site, answers: collected } });
-  console.log(JSON.stringify({ status: 'in_progress', budget_hit: budgetHit, collected: collected.length, total: allJobs.length, remaining, elapsed_ms: Date.now() - STARTED_AT }));
+  console.log(JSON.stringify({ status: 'in_progress', budget_hit: budgetHit, collected: collected.length, total: allowedKeys.size, remaining, elapsed_ms: Date.now() - STARTED_AT }));
   if (!DRY_RUN) return;
 }
 
@@ -495,7 +510,7 @@ const prevCited = num(prev?.cited);
 const prevAnswered = num(prev?.answered);
 const weekOverWeek = compareRate(cited, answered, prevCited, prevAnswered);
 
-const byEngine = ENGINES.map((engine) => {
+const byEngine = uniqueEngines.map((engine) => {
   const rows = answers.filter((a) => a.engine === engine);
   const eCited = rows.filter((a) => a.status === 'cited').length;
   const eMentioned = rows.filter((a) => a.status === 'mentioned').length;
@@ -515,7 +530,7 @@ const byEngine = ENGINES.map((engine) => {
   };
 });
 
-const usageByEngine = ENGINES.map((engine) => {
+const usageByEngine = uniqueEngines.map((engine) => {
   const rows = answers.filter((a) => a.engine === engine);
   return {
     engine,
@@ -529,7 +544,7 @@ const usageByEngine = ENGINES.map((engine) => {
 });
 
 // Repeatability across runs per question (useful once RUNS_PER_QUESTION > 1).
-const questionConsistency = QUESTIONS.reduce(
+const questionConsistency = uniqueQuestions.reduce(
   (acc, q) => {
     const qRows = answers.filter((a) => a.question === q && a.status !== 'error' && a.status !== 'no_overview');
     if (!qRows.length) return acc;
@@ -537,10 +552,11 @@ const questionConsistency = QUESTIONS.reduce(
     const qNamed = qRows.filter((a) => a.status === 'cited' || a.status === 'mentioned').length;
     if (qCited / qRows.length >= 0.5) acc.consistently_cited++;
     else if (qCited > 0) acc.intermittently_cited++;
-    else if (qNamed === 0) acc.consistently_absent++;
+    else if (qNamed > 0) acc.mentioned_only++;
+    else acc.consistently_absent++;
     return acc;
   },
-  { consistently_cited: 0, intermittently_cited: 0, consistently_absent: 0 },
+  { consistently_cited: 0, intermittently_cited: 0, mentioned_only: 0, consistently_absent: 0 },
 );
 
 const rivals = new Map<string, number>();
@@ -562,17 +578,24 @@ for (const a of answers) {
     w.answers++; w.questions.add(a.question); winners.set(d, w);
   }
 }
-const winnerSites = [...winners.keys()].filter((d) => !isRival(d));
-const prevTargets: string[] | null = answered > 0 && Array.isArray(prev?.targets) ? prev.targets : null;
-const citationTargets = [...winners.entries()]
+const rankedWinners = [...winners.entries()]
   .filter(([d]) => !isRival(d))
-  .sort((a, b) => b[1].questions.size - a[1].questions.size || b[1].answers - a[1].answers)
+  .sort((a, b) => b[1].questions.size - a[1].questions.size || b[1].answers - a[1].answers);
+const winnerSites = rankedWinners.map(([d]) => d);
+const prevTargets: string[] | null = prev?.checkedAt && answered > 0 && Array.isArray(prev?.targets) ? prev.targets : null;
+const citationTargets = rankedWinners
   .slice(0, 8)
   .map(([d, w]) => ({ site: d, questions_won: w.questions.size, answers_won: w.answers, questions: [...w.questions].slice(0, 3),
     new_this_week: prevTargets ? !prevTargets.includes(d) : null }));
 const droppedTargets = prevTargets ? prevTargets.filter((d) => !winners.has(d) && !isRival(d)) : [];
-const winnersByQuestion = lost.slice(0, 12).map((q) => ({ question: q,
-  won_by: [...new Set(answers.filter((a) => a.question === q && a.status === 'absent').flatMap((a) => a.domains).filter((d) => !isOurs(d)))].slice(0, 4) }));
+const winnersByQuestion = lost.slice(0, 12).map((q) => {
+  const counts = new Map<string, number>();
+  for (const a of answers) {
+    if (a.question !== q || a.status !== 'absent') continue;
+    for (const d of a.domains) if (!isOurs(d)) counts.set(d, (counts.get(d) ?? 0) + 1);
+  }
+  return { question: q, won_by: [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([d]) => d) };
+});
 
 const material = {
   site: SITE, date: TODAY, first_run: !prev?.checkedAt,
@@ -580,8 +603,8 @@ const material = {
   findings: site.findings.map((f) => ({ ...f, new_this_week: prev?.checkedAt ? !prevKeys.has(key(f)) : null })),
   resolved_since_last_week: resolved.map((f: Finding) => `${f.id} ${f.page}`),
   ai_answers: {
-    questions: QUESTIONS.length,
-    engines: ENGINES,
+    questions: uniqueQuestions.length,
+    engines: uniqueEngines,
     runs_per_question: RUNS_PER_QUESTION,
     asked: answers.length,
     answered,
@@ -632,7 +655,7 @@ await saveState({
   cited,
   answered,
   byEngine,
-  targets: answered > 0 ? winnerSites.slice(0, 60) : (prev?.targets ?? []),
+  targets: answered > 0 ? winnerSites.slice(0, 300) : (prev?.targets ?? []),
   usageByEngine,
   checkedAt: NOW.toISOString(),
   inProgress: null,

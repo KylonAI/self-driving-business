@@ -26,7 +26,7 @@ For reliable tracking:
 - **Questions:** 30 to 50 buyer questions (drawn from Google Search Console query logs and sales/support calls, plus 2 to 3 brand questions).
 - **Engines:** all 5 engines (`ENGINES`), or a subset when cost-sensitive.
 - **Repeats:** `RUNS_PER_QUESTION = 3`. At 40 questions × 5 engines × 3 runs, that is ~600 answers/week (~2,600/month), narrowing the 95% Wilson margin of error to roughly ±1.8 to ±4 percentage points depending on baseline rate.
-- **Multi-pass resume:** a 600-call run can exceed a single 15-minute Automation window. Set `TIME_BUDGET_MS = 11 * 60_000` and schedule two or three Monday passes (for example `0,25,50 8 * * 1`). Earlier passes save partial progress in `state.inProgress` without overwriting last week's baseline or posting an incomplete report; the pass that finishes the sample posts one report and clears `inProgress`.
+- **Multi-pass resume:** a 600-call run can exceed a single 15-minute Automation window. Set `TIME_BUDGET_MS = 11 * 60_000` and schedule two or three Monday passes (for example `0,25,50 8 * * 1`, or four passes at 50 questions). Earlier passes save partial progress in `state.inProgress` (resumed within a 6-hour rolling window, safe across UTC midnight) without overwriting last week's baseline or posting an incomplete report; the pass that finishes the sample posts one report and clears `inProgress`. Once a completed report ships, a 4-hour post-completion guard makes any remaining Monday cron slots zero-cost no-ops.
 - **Honest change calls:** the report computes a 95% Agresti-Caffo noise threshold against last week. Moves smaller than the threshold (or with fewer than 20 answered calls in either week) are reported as `within_noise`, never as a real rise or drop.
 
 ## Choosing questions
