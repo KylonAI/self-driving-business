@@ -2,18 +2,19 @@
 
 A site check that also asks up to five AI search engines (ChatGPT, Gemini, Claude, Perplexity, and Google AI Overviews) what they say about your market, every week.
 
+- **Unblended SEO health and AI visibility readiness.** Technical crawl health, AI crawler `robots.txt` access, and AI answer citations are reported separately so a clean site never hides missing AI answers. (When starting from the hosted V3 audit on `kylon.io`, live HTTP crawler probes for `Googlebot`, `Bingbot`, `OAI-SearchBot`, `Claude-SearchBot`, and `PerplexityBot` are also included in the baseline handoff.)
 - **The site, page by page.** Robots rules for AI crawlers, the sitemap, llms.txt, and on each page the canonical tag, noindex, title, description, heading, structured data and share image. Every problem names its page.
-- **The AI answers, at real sample size.** Your buyers' questions (30 to 50 from Search Console and sales calls, or 5 to 15 for a light check) go to ChatGPT (web search), Gemini (Google Search grounding), Claude (web search), Perplexity (`perplexity/sonar`), and Google AI Overviews (`anyapi.google.serp.ai_overview`). Repeated runs (`RUNS_PER_QUESTION = 3`, ~600 answers/week at 40 questions) and a 95% noise band separate real changes from run-to-run variance, with automatic multi-pass resume so large samples never time out.
+- **The AI answers, at real sample size.** Your buyers' questions (30 to 50 from Search Console and sales calls, or 12 for a quick V3 baseline) go to ChatGPT (web search), Gemini (Google Search grounding), Claude (web search), Perplexity (`perplexity/sonar`), and Google AI Overviews (`anyapi.google.serp.ai_overview`). Answers separate **cited with a link** from **named without a link**, and repeated runs (`RUNS_PER_QUESTION = 3`, ~600 answers/week at 40 questions) with a 95% noise band separate real changes from run-to-run variance, with automatic multi-pass resume so large samples never time out.
 - **Where to get named.** The sites that win the answers you are left out of, minus the rival sites you list: review sites, "best of" lists, directories, news and community pages. Getting listed or mentioned there is the off-site step, ranked by how many of your missed questions each one wins.
 - **Only what changed.** From the second week the report says what is new, what was fixed, whether the citation rate moved outside normal noise, and the fix it would draft next.
 
-It reads public pages and queries search-grounded models through the Kylon proxy (no extra provider keys required). It never changes the site: fixes are drafted for a person to approve. See the page on [kylon.io](https://kylon.io/use-cases/seo-geo-audit?utm_source=github&utm_medium=referral&utm_campaign=seo-geo-audit).
+It reads public pages and queries search-grounded models through the Kylon proxy (no extra provider keys required). It never changes the site: fixes are drafted for a person to approve. Try the free live V3 check on [kylon.io](https://kylon.io/use-cases/seo-geo-audit?utm_source=github&utm_medium=referral&utm_campaign=seo-geo-audit).
 
 ## What runs each step
 
 | Step in the launch prompt | What runs it |
 | --- | --- |
-| 1 Site address and three questions | the agent, with [`SKILL.md`](skills/seo-geo-audit-practice/SKILL.md) |
+| 1 Prefilled site address, brand name, and starter questions | the agent, with [`SKILL.md`](skills/seo-geo-audit-practice/SKILL.md) |
 | 2 Check the homepage and sitemap pages | [`weekly-seo-geo-check.ts`](skills/seo-geo-audit-practice/code/automations/weekly-seo-geo-check.ts), part 1 |
 | 3 Ask ChatGPT, Gemini, Claude, Perplexity and Google AI Overviews | [`weekly-seo-geo-check.ts`](skills/seo-geo-audit-practice/code/automations/weekly-seo-geo-check.ts), part 2 |
 | 4 One score card | the same run's report, or [`prompts/scorecard.md`](skills/seo-geo-audit-practice/prompts/scorecard.md) for the first one in chat |
@@ -51,14 +52,14 @@ Since last week: 1 new problem(s), 2 fixed.
 The launch prompt:
 
 ```text
-Audit our website for search and AI answers and show me the result first. Then help us fix it one step at a time, and wait for my OK before you move on.
+Audit our website for search and AI answers and show me the V3 baseline result first. Wait for my approval before enabling any recurring schedule.
 
-1. Ask for our site address and the three questions we most want to be found for. Do not ask me to connect anything yet.
-2. Check the homepage and ten pages from our sitemap: titles, descriptions, canonical tags, indexing, robots.txt and llms.txt, structured data and share images. List every problem with the page it is on.
-3. Ask ChatGPT and Google AI Overviews our three questions plus five you write from our site. Record who is cited, whether we are, and which page is used.
-4. Give me one score card: the technical problems, the AI answers we win and lose, and the three fixes that matter most.
-5. Draft those fixes, and one new page for the question where a competitor is cited instead of us. Nothing is published until I approve it.
-6. Offer to connect Google Search Console so the next check uses our real search data, and set a weekly re-check that reports only what changed.
+1. Before asking me anything, infer our canonical site address, business name, and initial buyer questions from any pre-loaded V3 diagnosis or our workspace and live site. Show your guesses on one prefilled card so I only correct what is wrong. Do not ask me to connect anything yet.
+2. Check the homepage and priority pages from our sitemap: robots.txt rules for search and AI crawlers, llms.txt, titles, descriptions, canonical tags, indexing, structured data, and share images (plus any live crawler HTTP probe findings if a pre-loaded V3 diagnosis was passed in). List every problem with the page it is on.
+3. Ask search-grounded AI engines (starting with ChatGPT and Gemini, expanding to Claude, Perplexity, and Google AI Overviews for the weekly run) our buyer questions. Separate answers where we are cited with a link from answers where we are only named without a link, and log who wins the missed questions.
+4. Give me one unblended score card: SEO health, AI visibility readiness, live AI answers won and lost, and the three copy-paste fixes that matter most.
+5. Draft those fixes and one new page for a question where a competitor is cited instead of us. Nothing is published until I approve it.
+6. Offer to connect Google Search Console so the next check uses our real search data, and propose a weekly re-check that reports only what changed.
 
 Rules: never change or publish anything on our site without my approval. Start with step 1.
 ```

@@ -9,12 +9,12 @@ One site, one Room. The first check runs in the conversation and shows its resul
 
 ## Before building anything
 
-Ask, one question at a time, and write each answer into the Room guideline with the person's name and the date:
+Before asking the owner anything, infer as much as you can from any pre-loaded V3 diagnosis (`seo-diagnosis:<scanId>`), the workspace context, and the live site. Put all setup guesses on **one prefilled card** marked as guesses so the owner only corrects what is wrong, and write the confirmed answers into the Room guideline with their name and date:
 
 1. The site address (the canonical host, with or without www).
 2. How people write the business name, so a mention without a link is still caught.
-3. Buyer questions: start with 5 to 15 questions for the first quick score card, then expand to 30 to 50 questions from Google Search Console queries and sales calls once the weekly Automation is set up. Include two or three that name the business; the rest should not.
-4. Sampling tier: **Light** (5 to 15 questions, 2 engines, 1 run, fast baseline) or **Scaled** (30 to 50 questions, 5 engines: ChatGPT, Gemini, Claude, Perplexity, Google AI Overview, 3 runs each = ~450 to 750 answers/week; run one week first to measure cost).
+3. Buyer questions: start with 12 questions (or 5 to 15) for the first quick V3 score card, then expand to 30 to 50 questions from Google Search Console queries and sales calls once the weekly Automation is set up. Keep most questions unbranded; include two or three brand questions.
+4. Sampling tier: **Light** (12 questions, 2 engines, 1 run, fast baseline) or **Scaled** (30 to 50 questions, 5 engines: ChatGPT, Gemini, Claude, Perplexity, Google AI Overview, 3 runs each = ~450 to 750 answers/week; run one week first to measure cost).
 5. Optional: the website addresses of their main rivals, so those sites stay out of the "where to get named" list. Skip if they don't know.
 6. Who approves changes to the site, and the day and time zone for the weekly report.
 
