@@ -1,6 +1,6 @@
 ---
 name: marketing-agencies-practice
-description: Set up a marketing agency's client reporting in Kylon on top of the Self-driving CRM (KylonAI/self-driving-crm): a weekly card per client from Google Ads and Meta Ads in the client's record thread, the client's own rule for what leads the report, and a monthly results email drafted from the account owner's mailbox. People send every email. Use when an agency asks for client ad reports, a weekly or monthly client update, or one place to see every client's Google and Meta numbers.
+description: "Set up a marketing agency's client reporting in Kylon on top of the Self-driving CRM (KylonAI/self-driving-crm): a weekly card per client from Google Ads and Meta Ads in the client's record thread, the client's own rule for what leads the report, and a monthly results email drafted from the account owner's mailbox. People send every email. Use when an agency asks for client ad reports, a weekly or monthly client update, or one place to see every client's Google and Meta numbers."
 ---
 
 # Marketing agencies
