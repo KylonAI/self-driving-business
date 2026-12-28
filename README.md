@@ -2,6 +2,10 @@
 
 Workflows that run parts of a business by themselves, packaged so an agent can set them up for a team.
 
+![A Kylon Room where agents post an SEO and AI search check, a competitor radar brief and a client's weekly ads results, with an email drafted for a person to send](docs/room.png)
+
+<sub>Example with made-up data: three of the use cases below, set up for one client.</sub>
+
 Each folder is one use case we run with [Kylon](https://kylon.io/?utm_source=github&utm_medium=referral&utm_campaign=self-driving-business): the Skills an agent installs, Automation templates, prompts and a plain account of what has been tested. People stay in charge where it matters: agents draft, a person approves and sends.
 
 They are written for agencies and consultants who build AI systems for their clients, and for teams setting one up for themselves. Nothing here holds real customer data, ids or keys; every company and address in the docs is made up.
