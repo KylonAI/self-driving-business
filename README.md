@@ -29,6 +29,14 @@ Newest first.
 2. Add the folders under its `skills/` as workspace skills in Kylon (or point your own agent, such as Claude Code or Codex, at them).
 3. In the Room where the work should happen, ask the agent to set it up with that skill. It asks for your rules one at a time and builds nothing until you approve.
 
+**Using Claude Code or Codex?** Install the Skills with one command:
+
+```bash
+npx skills add KylonAI/self-driving-business
+```
+
+Your agent also needs a Kylon workspace to build in. If it isn't connected to one yet, tell it: "Read https://kylon.io/SKILL.md and connect me to Kylon."
+
 ## Contributing
 
 Issues and pull requests are welcome, especially from people running one of these at a client. Keep demo data made up (`example.com` style addresses, invented companies) and never commit customer data, keys or workspace ids.

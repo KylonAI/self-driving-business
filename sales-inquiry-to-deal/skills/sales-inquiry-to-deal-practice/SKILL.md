@@ -1,6 +1,6 @@
 ---
 name: sales-inquiry-to-deal-practice
-description: Set up the sales workflow from a website booking to a signed deal in one Kylon Room, on top of the Self-driving CRM (KylonAI/self-driving-crm). Seven steps: a booking opens a lead, the agent researches the company and person, drafts a prep note, reminds the host before the call with a brief, writes the recap, drafts the proposal, and hands the won deal to onboarding. People send every email. Use when a team asks for a sales pipeline from Cal.com or Calendly bookings, a pre-call reminder or brief, prep notes, call recaps or proposal drafts.
+description: "Set up the sales workflow from a website booking to a signed deal in one Kylon Room, on top of the Self-driving CRM (KylonAI/self-driving-crm). Seven steps: a booking opens a lead, the agent researches the company and person, drafts a prep note, reminds the host before the call with a brief, writes the recap, drafts the proposal, and hands the won deal to onboarding. People send every email. Use when a team asks for a sales pipeline from Cal.com or Calendly bookings, a pre-call reminder or brief, prep notes, call recaps or proposal drafts."
 ---
 
 # Sales inquiry to deal
