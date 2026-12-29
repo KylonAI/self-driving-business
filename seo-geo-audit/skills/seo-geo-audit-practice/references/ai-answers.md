@@ -16,6 +16,13 @@ Each answer is one of:
 - **no_overview:** Google returned no AI Overview for that query (excluded from the denominator).
 - **error:** the call failed, returned an error status, or came back with no answer text. Errors are counted on their own and never as absent.
 
+Two failures stop the whole run instead, in a rehearsal too. The run shows as failed, nothing is posted, and last week's baseline stays as it was:
+
+- **An engine call is refused with HTTP 402.** The workspace's credits cannot pay for it, so the run stops at the first one.
+- **No engine gives an answer.** Some calls failed and none of the others returned an answer.
+
+If only the written summary fails after the engines have answered, the report still goes out with the raw counts.
+
 All five engines run inside single proxy calls with no agent sub-steps.
 
 ## Scaled sampling and statistical noise
@@ -34,6 +41,15 @@ For reliable tracking:
 - Pull real buyer questions from Google Search Console (queries starting with who/what/how/best/vs/alternative) and recent sales calls, not guesses.
 - Keep the list mostly unbranded ("best implant dentist in Austin", "same day crown cost"). Keep 2 to 3 brand questions to check how AI describes the business.
 - Keep the list fixed week to week so trends stay comparable. When you add or retire questions, note the change in the Room guideline.
+
+## Who pays for the AI calls
+
+The ChatGPT, Gemini, Claude and Perplexity calls and the written summary are model calls, paid with the workspace's Kylon credits. Which credits can pay depends on the Agent that runs the Automation:
+
+- **A Kylon-hosted Agent (recommended):** any credits in the workspace, including free ones.
+- **A connected Agent on your own computer** (for example Claude Code or Codex): only credits from a paid plan or a credit pack. Free credits, such as sign-up, campaign and reward credits, normally cannot pay for these calls, even when the workspace shows a large balance. The proxy refuses them with HTTP 402.
+
+If a run stops with a 402, switch the Automation to a Kylon-hosted Agent, or add a paid plan or credit pack, then run it again.
 
 ## Cost measurement
 

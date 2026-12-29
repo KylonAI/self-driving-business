@@ -8,7 +8,7 @@ A site check that also asks up to five AI search engines (ChatGPT, Gemini, Claud
 - **Where to get named.** The sites that win the answers you are left out of, minus the rival sites you list: review sites, "best of" lists, directories, news and community pages. Getting listed or mentioned there is the off-site step, ranked by how many of your missed questions each one wins.
 - **Only what changed.** From the second week the report says what is new, what was fixed, whether the citation rate moved outside normal noise, and the fix it would draft next.
 
-It reads public pages and queries search-grounded models through the Kylon proxy (no extra provider keys required). It never changes the site: fixes are drafted for a person to approve. Try the free live V3 check on [kylon.io](https://kylon.io/use-cases/seo-geo-audit?utm_source=github&utm_medium=referral&utm_campaign=seo-geo-audit).
+It reads public pages and queries search-grounded models through the Kylon proxy (no extra provider keys required). It never changes the site: fixes are drafted for a person to approve. The AI calls use your workspace's Kylon credits; see [which Agent should run it](#which-agent-should-run-it). Try the free live V3 check on [kylon.io](https://kylon.io/use-cases/seo-geo-audit?utm_source=github&utm_medium=referral&utm_campaign=seo-geo-audit).
 
 ## What runs each step
 
@@ -42,11 +42,17 @@ A page that answers "how long do implants take" in its first paragraph, drafted 
 Since last week: 1 new problem(s), 2 fixed.
 ```
 
+## Which Agent should run it
+
+Use a Kylon-hosted Agent. It can pay for the AI calls with any credits in the workspace, including free ones.
+
+A connected Agent on your own computer (for example Claude Code or Codex) can only pay for them with credits from a paid plan or a credit pack. Free credits, such as sign-up, campaign and reward credits, normally don't count, even when the workspace shows a large balance: the calls are refused with HTTP 402 and the run stops with that reason.
+
 ## Set it up for a client
 
 1. Add `skills/seo-geo-audit-practice/` from this folder as a workspace skill in Kylon (or point your own agent at it).
 2. In the client's Room, paste the launch prompt below, or ask: "Set up the SEO and AI search audit with the seo-geo-audit-practice skill." The agent asks for the site and the questions, runs the first check and shows the score card before saving anything.
-3. Fill the placeholders in `weekly-seo-geo-check.ts` (site, brand name, questions, model names, and optionally the rivals' own website addresses), choose `ENGINES` and `RUNS_PER_QUESTION` (3 for scaled tracking, 1 for a light check), rehearse with `DRY_RUN = true`, then save it as an Automation with cron `0,25,50 8 * * 1` (scaled multi-pass resume) or `0 8 * * 1` (light check) in the client's time zone.
+3. Fill the placeholders in `weekly-seo-geo-check.ts` (site, brand name, questions, model names, and optionally the rivals' own website addresses), choose `ENGINES` and `RUNS_PER_QUESTION` (3 for scaled tracking, 1 for a light check), rehearse with `DRY_RUN = true`, then save it as an Automation run by a Kylon-hosted Agent ([why](#which-agent-should-run-it)) with cron `0,25,50 8 * * 1` (scaled multi-pass resume) or `0 8 * * 1` (light check) in the client's time zone.
 4. Optional: connect Google Search Console in Kylon so the questions come from real searches.
 
 The launch prompt:
@@ -73,6 +79,7 @@ The weekly template queries both real Google AI Overviews (`anyapi.google.serp.a
 | `weekly-seo-geo-check.ts` | Generalised from the weekly SEO/GEO report we run on our own site every Monday. Strict TypeScript check passes. Dry run (`DRY_RUN = true`: posts nothing, saves no state) on our own live site with 5 questions: 40 pages checked plus robots, sitemap, llms.txt and share images, 10 AI answers (5 per engine, 0 errors), the report written by the model, about 32 seconds. A second dry run with a made-up previous week found the fixed problem and the carried-over one, and said cited answers went from 1 to 2. Not yet run on a client's site or saved as a live Automation from this file. After review fixes (sitemap found through robots.txt and redirects, pages fetched exactly as listed, failed or empty AI answers counted as errors, "fixed" only for pages checked again, shared robots groups, share images checked for a real image): dry run again on the same site, 41 pages, 10 AI answers, 0 errors, about 30 seconds. With a made-up previous week that had a problem on a page outside this week's sample, that problem was kept, not reported as fixed. Five robots.txt cases, including two crawlers sharing one `Disallow: /`, pass as a quick check. |
 | Citation targets (added 2026-12-13) | Strict TypeScript check passes. The ranking, rival filter, per-question winners and new or gone since last week were run on a made-up set of answers (two lost questions, one rival with a subdomain, one cited, one name-only and one failed answer) with and without a previous week: rivals and their subdomains drop out, only answers we are left out of count, rival addresses typed with https, www or capitals still match, a site is called gone only when it stopped winning any missed answer, and a week where every AI call fails compares nothing and keeps last week's list. Not yet run against live AI answers. |
 | Scaled 5-engine sampling (added 2026-12-15) | Strict TypeScript check passes. Live 10-call proxy probe (2 questions × all 5 engines: ChatGPT `gpt-5.4` web search, Gemini `2.5-flash` grounding, Claude `sonnet-4-6` `web_search_20250305`, Perplexity `sonar` via OpenRouter, Google AI Overview via `anyapi.google.serp.ai_overview`): 10/10 HTTP 200 with citations (median latencies: Perplexity 2.7s, Gemini 8s, ChatGPT 9s, Google AI Overview 22s, Claude 22s). Wilson 95% interval and Agresti-Caffo noise threshold unit-tested across small and 600-answer samples. Full 600-call multi-pass Automation run not yet run live; run week 1 and audit logged `usage_by_engine` before locking in cadence. |
+| Stopping on refused or failed AI calls (added 2026-12-29) | Strict TypeScript check passes. Run against a local stand-in for the Kylon proxy, with 4 questions, 5 engines and a made-up previous week. When model calls were refused with HTTP 402 (from the start or partway through), or when no engine answered, the run failed, posted nothing and left last week's baseline alone, in a dry run too. When one engine failed and the others answered, the report still went out. Not yet run on a live workspace whose credits are refused. |
 | Posting and saved state | **Not run.** A dry run never posts or saves, so the Room message and the week-over-week state across real runs are untested from this file. |
 | `prompts/scorecard.md`, `prompts/fix-drafts.md` | Not run as written. They follow the way we review our own report and hand fixes to the site owner. |
 
