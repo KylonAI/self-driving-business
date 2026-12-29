@@ -267,6 +267,13 @@ type Answer = {
   retried?: boolean;
   usage?: CallUsage;
 };
+/** HTTP 402 means the workspace's credits cannot pay for this call, so asking again cannot succeed. Rethrow it to fail the
+ *  run; every other error is counted on its own answer. Common cause: a connected Agent on someone's own computer runs
+ *  this Automation without a paid plan or credit pack (references/ai-answers.md, "Who pays for the AI calls"). */
+function stopOnRefusedCredits(engine: Engine, e: unknown) {
+  if (Number((e as any)?.status) !== 402) return;
+  throw new Error(`Stopped: the ${engine} call was refused with HTTP 402, so this workspace's credits cannot pay for it. Nothing was posted or saved. If a connected Agent on your own computer runs this Automation, switch it to a Kylon-hosted Agent, or add a paid plan or credit pack. Answer from the proxy: ${short((e as any)?.message ?? e, 500)}`);
+}
 const jobKey = (question: string, engine: Engine, run: number) => `${question}\0${engine}\0${run}`;
 const domainOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, '').toLowerCase(); } catch { return ''; } };
 const isOurs = (d: string) => d === HOST || d.endsWith('.' + HOST);
@@ -300,7 +307,7 @@ async function askGemini(q: string, run: number): Promise<Answer> {
       ms: Date.now() - t0,
     };
     return classify(q, 'gemini', run, text, urls, usage);
-  } catch (e) { console.error('gemini', String(e).slice(0, 160)); return { question: q, engine: 'gemini', run, status: 'error', ourPages: [], domains: [], usage: { ms: Date.now() - t0 } }; }
+  } catch (e) { stopOnRefusedCredits('gemini', e); console.error('gemini', String(e).slice(0, 160)); return { question: q, engine: 'gemini', run, status: 'error', ourPages: [], domains: [], usage: { ms: Date.now() - t0 } }; }
 }
 
 async function askChatGpt(q: string, run: number): Promise<Answer> {
@@ -316,7 +323,7 @@ async function askChatGpt(q: string, run: number): Promise<Answer> {
     const webSearchRequests = (d?.output ?? []).filter((o: any) => o.type === 'web_search_call').length;
     const usage: CallUsage = { inputTokens: num(d?.usage?.input_tokens) ?? undefined, outputTokens: num(d?.usage?.output_tokens) ?? undefined, webSearchRequests: webSearchRequests || undefined, ms: Date.now() - t0 };
     return classify(q, 'chatgpt', run, text, urls, usage);
-  } catch (e) { console.error('chatgpt', String(e).slice(0, 160)); return { question: q, engine: 'chatgpt', run, status: 'error', ourPages: [], domains: [], usage: { ms: Date.now() - t0 } }; }
+  } catch (e) { stopOnRefusedCredits('chatgpt', e); console.error('chatgpt', String(e).slice(0, 160)); return { question: q, engine: 'chatgpt', run, status: 'error', ourPages: [], domains: [], usage: { ms: Date.now() - t0 } }; }
 }
 
 async function askClaude(q: string, run: number): Promise<Answer> {
@@ -342,7 +349,7 @@ async function askClaude(q: string, run: number): Promise<Answer> {
       ms: Date.now() - t0,
     };
     return classify(q, 'claude', run, text, urls, usage);
-  } catch (e) { console.error('claude', String(e).slice(0, 160)); return { question: q, engine: 'claude', run, status: 'error', ourPages: [], domains: [], usage: { ms: Date.now() - t0 } }; }
+  } catch (e) { stopOnRefusedCredits('claude', e); console.error('claude', String(e).slice(0, 160)); return { question: q, engine: 'claude', run, status: 'error', ourPages: [], domains: [], usage: { ms: Date.now() - t0 } }; }
 }
 
 async function askPerplexity(q: string, run: number): Promise<Answer> {
@@ -366,7 +373,7 @@ async function askPerplexity(q: string, run: number): Promise<Answer> {
     const urls = [...new Set([...annotationUrls, ...topCitations].filter(Boolean))];
     const usage: CallUsage = { inputTokens: num(d?.usage?.prompt_tokens) ?? undefined, outputTokens: num(d?.usage?.completion_tokens) ?? undefined, ms: Date.now() - t0 };
     return classify(q, 'perplexity', run, text, urls, usage);
-  } catch (e) { console.error('perplexity', String(e).slice(0, 160)); return { question: q, engine: 'perplexity', run, status: 'error', ourPages: [], domains: [], usage: { ms: Date.now() - t0 } }; }
+  } catch (e) { stopOnRefusedCredits('perplexity', e); console.error('perplexity', String(e).slice(0, 160)); return { question: q, engine: 'perplexity', run, status: 'error', ourPages: [], domains: [], usage: { ms: Date.now() - t0 } }; }
 }
 
 async function askGoogleAiOverview(q: string, run: number): Promise<Answer> {
@@ -384,7 +391,7 @@ async function askGoogleAiOverview(q: string, run: number): Promise<Answer> {
     const rawCites = Array.isArray(out?.data?.citations) ? out.data.citations : Array.isArray(out?.citations) ? out.citations : [];
     const urls = rawCites.map((c: any) => (typeof c === 'string' ? c : String(c?.url ?? c?.link ?? ''))).filter(Boolean);
     return classify(q, 'google_ai_overview', run, text, urls, { costUsd, ms: Date.now() - t0 });
-  } catch (e) { console.error('google_ai_overview', String(e).slice(0, 160)); return { question: q, engine: 'google_ai_overview', run, status: 'error', ourPages: [], domains: [], usage: { ms: Date.now() - t0 } }; }
+  } catch (e) { stopOnRefusedCredits('google_ai_overview', e); console.error('google_ai_overview', String(e).slice(0, 160)); return { question: q, engine: 'google_ai_overview', run, status: 'error', ourPages: [], domains: [], usage: { ms: Date.now() - t0 } }; }
 }
 
 function askEngine(q: string, engine: Engine, run: number): Promise<Answer> {
@@ -462,13 +469,14 @@ const sitePromise: Promise<SiteResult> = resuming && prev.inProgress.site ? Prom
 
 // Run pending AI jobs within TIME_BUDGET_MS; if budget expires, save partial progress and wait for the next Monday pass.
 let budgetHit = false;
+let stopped = false; // set when a call is refused with 402, so no other worker starts another one
 let cursor = 0;
 const aiPromise = Promise.all(
   Array.from({ length: Math.min(CONCURRENCY, pendingJobs.length) }, async () => {
-    while (cursor < pendingJobs.length) {
+    while (!stopped && cursor < pendingJobs.length) {
       if (Date.now() - STARTED_AT >= TIME_BUDGET_MS) { budgetHit = true; return; }
       const job = pendingJobs[cursor++];
-      const ans = await askEngine(job.q, job.engine, job.run);
+      const ans = await askEngine(job.q, job.engine, job.run).catch((e) => { stopped = true; throw e; });
       if (prevErroredKeys.has(job.key)) ans.retried = true;
       doneMap.set(job.key, ans);
     }
@@ -478,6 +486,13 @@ const aiPromise = Promise.all(
 const [site] = await Promise.all([sitePromise, aiPromise]);
 const collected = [...doneMap.entries()].filter(([k]) => allowedKeys.has(k)).map(([, v]) => v);
 const remaining = allowedKeys.size - collected.length;
+
+// No engine gave an answer and some calls failed: there is nothing to report or compare with next week. Fail the run
+// (a rehearsal too) before anything is posted or saved, so last week's baseline stays and the next run starts again.
+const failedCalls = collected.filter((a) => a.status === 'error').length;
+if (failedCalls > 0 && collected.every((a) => a.status === 'error' || a.status === 'no_overview')) {
+  throw new Error(`No AI engine answered: ${failedCalls} of ${collected.length} calls failed. Nothing was posted or saved, and last week's baseline is unchanged. Each failed call is logged above.`);
+}
 
 if (remaining > 0) {
   // Preserve last completed week's baseline untouched while storing today's partial sample for the follow-up pass.

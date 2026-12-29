@@ -20,6 +20,8 @@ Before asking the owner anything, infer as much as you can from any pre-loaded V
 
 Do not ask them to connect anything before the first result. Google Search Console is offered after it, as a way to expand the question list from real searches.
 
+Check which Agent will run the check. Use a Kylon-hosted Agent unless the workspace has a paid plan or a credit pack: a connected Agent on someone's own computer cannot pay for the AI calls with free credits, and the run stops with HTTP 402 (`references/ai-answers.md`, "Who pays for the AI calls"). If you are that connected Agent, tell the owner before the first run.
+
 ## First result, in the conversation
 
 Run the checks in `code/automations/weekly-seo-geo-check.ts` once with `DRY_RUN = true` (start with `RUNS_PER_QUESTION = 1` for a quick interactive score card), then write the score card with `prompts/scorecard.md`. Show it before proposing the weekly Automation.
@@ -38,5 +40,6 @@ Run the checks in `code/automations/weekly-seo-geo-check.ts` once with `DRY_RUN 
 - Read only. The Automation never changes the site; fixes are drafts the owner approves and publishes.
 - Report only numbers the check produced. Never estimate traffic, rankings or what a fix will bring.
 - Respect the noise band: always report the 95% margin of error and never call a week-over-week shift an increase or drop when `week_over_week.signal` is `within_noise`.
+- A run that stops with HTTP 402, or because no engine answered, has no result. Tell the owner why it stopped; never present it as 0 citations.
 - When running Scaled sampling for the first time, review the logged `usage_by_engine` and credit spend after week 1 before locking in the recurring cadence.
 - When the owner corrects a report, write the rule into the guideline with their name and the date and follow it from the next report on.
